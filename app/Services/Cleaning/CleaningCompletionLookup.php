@@ -330,7 +330,12 @@ class CleaningCompletionLookup
     }
 
     /**
-     * Was anything logged after its period had already ended?
+     * Was anything logged after its deadline?
+     *
+     * The deadline is the one frozen on the completion (`due_at`) when the task
+     * carries a due_time, and the end of the period's last day otherwise —
+     * which is what this measured before due_time meant anything, so tasks
+     * without one are judged exactly as they always were.
      *
      * A late completion still COUNTS — refusing it would punish a store for the
      * clock rather than for the cleaning. But the auditor should be able to see
@@ -341,8 +346,14 @@ class CleaningCompletionLookup
     private function anyLate(array $matched): bool
     {
         foreach ($matched as $row) {
-            if ($row->completed_at && $row->period_end
-                && $row->completed_at->gt($row->period_end->copy()->endOfDay())) {
+            if (!$row->completed_at) {
+                continue;
+            }
+
+            $deadline = $row->due_at
+                ?: ($row->period_end ? $row->period_end->copy()->endOfDay() : null);
+
+            if ($deadline && $row->completed_at->gt($deadline)) {
                 return true;
             }
         }

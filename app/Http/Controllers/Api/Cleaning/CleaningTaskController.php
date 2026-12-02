@@ -41,8 +41,8 @@ class CleaningTaskController extends Controller
 
     /**
      * Create a task + its recurrence RULE, and assign stores. No occurrence rows
-     * are generated — due/status is computed on read. photo_required is DERIVED
-     * from frequency, never taken from the client.
+     * are generated — due/status is computed on read. photo_required is the
+     * client's choice; frequency only supplies the default when it is omitted.
      */
     public function store(StoreCleaningTaskRequest $request): JsonResponse
     {
@@ -53,7 +53,9 @@ class CleaningTaskController extends Controller
                 'name'           => $data['name'],
                 'description'    => $data['description'] ?? null,
                 'weight'         => $data['weight'] ?? null,
-                'photo_required' => CleaningTask::photoRequiredFor($data['frequency']),
+                'photo_required' => array_key_exists('photo_required', $data) && $data['photo_required'] !== null
+                    ? (bool) $data['photo_required']
+                    : CleaningTask::photoRequiredFor($data['frequency']),
                 'frequency'      => $data['frequency'],
                 'interval'       => $data['interval'] ?? 1,
                 'week_days'      => $data['week_days'] ?? null,
@@ -94,8 +96,12 @@ class CleaningTaskController extends Controller
 
     /**
      * Update a task's rule / name / stores. Only provided fields change.
-     * photo_required is re-derived from frequency (never taken from the client).
      * No occurrences to regenerate — status is computed on read.
+     *
+     * photo_required: sent explicitly => that value is kept, even when the
+     * frequency changes in the same request. Not sent AND the frequency changed
+     * => re-derived, so an old task switched to hourly still loses the
+     * requirement the way it always did.
      */
     public function update(UpdateCleaningTaskRequest $request, CleaningTask $task): JsonResponse
     {
@@ -105,7 +111,9 @@ class CleaningTaskController extends Controller
             $fields = collect($data)->except('store_ids')->all();
 
             if (array_key_exists('frequency', $fields)) {
-                $fields['photo_required'] = CleaningTask::photoRequiredFor($fields['frequency']);
+                if (!array_key_exists('photo_required', $fields)) {
+                    $fields['photo_required'] = CleaningTask::photoRequiredFor($fields['frequency']);
+                }
                 $fields['interval_hours'] = $fields['frequency'] === 'hourly'
                     ? ($data['interval_hours'] ?? $task->interval_hours)
                     : null;

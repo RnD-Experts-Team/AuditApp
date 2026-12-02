@@ -5,6 +5,8 @@ use App\Http\Controllers\Api\CameraFormController;
 use App\Http\Controllers\Api\CameraReportController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\Cleaning\CleaningDueController;
+use App\Http\Controllers\Api\Cleaning\CleaningFeedbackController;
+use App\Http\Controllers\Api\Cleaning\CleaningMediaUsageController;
 use App\Http\Controllers\Api\Cleaning\CleaningPeriodController;
 use App\Http\Controllers\Api\Cleaning\CleaningReportController;
 use App\Http\Controllers\Api\Cleaning\CleaningSettingController;
@@ -69,6 +71,16 @@ Route::middleware([
         Route::post('stores/{store_id}/tasks/{task}/complete', [CleaningDueController::class, 'complete'])->name('cleaning.tasks.complete');
         Route::post('stores/{store_id}/tasks/{task}/uncomplete', [CleaningDueController::class, 'uncomplete'])->name('cleaning.tasks.uncomplete');
         Route::get('stores/{store_id}/tasks/{task}/history', [CleaningDueController::class, 'history'])->name('cleaning.tasks.history');
+
+        // Auditor → store manager feedback. Exists so remarks stop travelling
+        // over WhatsApp: written here, delivered in-app, kept on the record.
+        Route::get('stores/{store_id}/feedback', [CleaningFeedbackController::class, 'index'])->name('cleaning.feedback.index');
+        Route::post('stores/{store_id}/feedback', [CleaningFeedbackController::class, 'store'])->name('cleaning.feedback.store');
+        Route::post('feedback/{feedback}/read', [CleaningFeedbackController::class, 'markRead'])->name('cleaning.feedback.read');
+
+        // How much disk the proof files are using, and what compression saved.
+        // The numbers behind the retention settings below.
+        Route::get('media/usage', CleaningMediaUsageController::class)->name('cleaning.media.usage');
 
         // Scoring settings — runtime-editable, so the 50/50 balance between the
         // two halves of the score can be retuned without a deploy.

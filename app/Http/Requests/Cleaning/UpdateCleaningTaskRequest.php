@@ -7,7 +7,8 @@ use Illuminate\Validation\Rule;
 
 /**
  * Update a task — every field is optional (`sometimes`); the client sends only
- * what changed. photo_required is still derived server-side from frequency.
+ * what changed. photo_required is now the client's to set; it is only derived
+ * from frequency when the client does not send it at all.
  */
 class UpdateCleaningTaskRequest extends FormRequest
 {
@@ -22,6 +23,10 @@ class UpdateCleaningTaskRequest extends FormRequest
             'name'        => ['sometimes', 'required', 'string', 'max:255'],
             'description' => ['sometimes', 'nullable', 'string'],
             'weight'      => ['sometimes', 'nullable', 'integer', 'between:0,100'],
+
+            // Sent explicitly => the client's choice wins, and changing the
+            // frequency in the same request no longer overwrites it.
+            'photo_required' => ['sometimes', 'boolean'],
 
             'frequency'      => ['sometimes', 'required', Rule::in(['daily', 'weekly', 'monthly', 'hourly'])],
             'interval'       => ['sometimes', 'integer', 'min:1', 'max:365'],
