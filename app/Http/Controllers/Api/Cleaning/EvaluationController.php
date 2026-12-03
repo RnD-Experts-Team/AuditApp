@@ -12,13 +12,13 @@ use App\Models\Store;
 use App\Services\Cleaning\EvaluationService;
 use App\Services\Cleaning\ManagerRecipientResolver;
 use App\Services\Cleaning\PeriodKeyService;
+use App\Services\Media\AttachmentUploader;
 use App\Services\Nats\EventFactory;
 use App\Services\Nats\OutboxService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class EvaluationController extends Controller
@@ -38,6 +38,7 @@ class EvaluationController extends Controller
         private readonly EventFactory $events,
         private readonly OutboxService $outbox,
         private readonly ManagerRecipientResolver $recipients,
+        private readonly AttachmentUploader $uploads,
     ) {
     }
 
@@ -79,7 +80,7 @@ class EvaluationController extends Controller
             // optional on both kinds — the auditor's written notice + proof photos:
             'note'     => ['nullable', 'string'],
             'images'   => ['nullable', 'array'],
-            'images.*' => ['file', 'image', 'max:10240'],
+            'images.*' => AttachmentUploader::fileRules(),
         ]));
 
         $this->assertCanAccess($request, (int) $data['store_id']);
@@ -145,9 +146,7 @@ class EvaluationController extends Controller
                 );
             }
 
-            foreach ($images as $image) {
-                $cell->attachments()->create(['path' => $image->store('cleaning-evaluations', 'public')]);
-            }
+            $this->uploads->storeMany($cell->attachments(), $images, 'cleaning-evaluations');
         });
 
         // Return the recalculated single-store row.
@@ -283,8 +282,11 @@ class EvaluationController extends Controller
             return;
         }
 
+        // deleteFiles() clears the optimized copy, the original if compression
+        // has not finished yet, and the poster frame. Deleting only `path`
+        // would leave the other two on disk forever.
         foreach ($cell->attachments as $attachment) {
-            Storage::disk('public')->delete($attachment->path);
+            $attachment->deleteFiles();
         }
 
         $cell->attachments()->delete();

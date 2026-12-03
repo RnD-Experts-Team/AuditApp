@@ -53,6 +53,78 @@ class CleaningSetting extends Model
         // available if that ever changes.
         'completion_rule'      => 'any',
         'completion_threshold' => '100',
+
+        // ── media: uploads, compression, retention ──
+        //
+        // These live here rather than in config/cleaning.php for one reason the
+        // client stated himself: "leave me this option, I can control it". How
+        // long proof is kept is a business decision that will change — once the
+        // disk fills, once an audit asks for a longer trail — and it must never
+        // need a developer and a deploy.
+
+        // Biggest single upload accepted, in MB. Deliberately generous: the
+        // rule is "let him upload it, then shrink it", not "refuse him".
+        // PHP's upload_max_filesize / post_max_size must be at least this.
+        'media_max_upload_mb' => '200',
+
+        // Longest video accepted, in seconds. A clip beyond this is refused at
+        // upload rather than silently truncated — the person filming should
+        // know their proof was not what got stored.
+        'media_video_max_seconds' => '120',
+
+        // ffmpeg quality knob. Higher = smaller file, worse picture. 28 at 720p
+        // is roughly 90% smaller than a phone's original and still clearly
+        // readable for "is this floor clean".
+        'media_video_crf' => '28',
+
+        // Longest edge, in pixels, that video and photos are scaled down to.
+        'media_video_max_height' => '720',
+        'media_image_max_edge'   => '1600',
+
+        // ── retention (cleaning:archive-media) ──
+
+        // Master switch. 'false' stops the nightly sweep entirely, in one row,
+        // without touching the schedule — the escape hatch if a client ever
+        // says "stop deleting anything until we have talked".
+        'media_auto_archive' => 'true',
+
+        // Days before the heavy file (video, full-size image) is removed and
+        // only the thumbnail is kept. The record of the completion itself is
+        // NEVER touched by this — only the file.
+        'media_archive_after_days' => '14',
+
+        // Days before even the thumbnail goes. '0' = never purge.
+        'media_delete_after_days' => '90',
+
+        // ── due time on a task ──
+        //
+        // The client's ask, in his words: some tasks need a time, some do not,
+        // and he decides which. The per-task choice lives on the task itself
+        // (cleaning_tasks.due_time, null = none). These three only shape how
+        // that choice is offered and what it costs.
+
+        // false hides the due-time field from the task form entirely, for a
+        // client who decides he never wants deadlines.
+        'task_due_time_enabled' => 'true',
+
+        // Pre-filled in the form when creating a task, so a chain that always
+        // wants "by 10:00" types it once instead of every time. Empty = the
+        // form opens on "no deadline".
+        'task_default_due_time' => '',
+
+        // Does a late completion still count as done when scoring?
+        //
+        // true (the default) matches the rule the module already follows: late
+        // work is reported, not erased — a store that cleaned at 10:05 cleaned.
+        // false makes lateness cost the task's weight, which changes every
+        // store's number the moment it is switched, so it stays off until the
+        // client asks for it with that consequence in mind.
+        'task_late_counts_as_done' => 'true',
+
+        // Days after an evaluation is finalized during which its files are
+        // untouchable, whatever the ages above say. A store that is disputing
+        // its score must still be able to see what it was scored on.
+        'media_protect_finalized_days' => '30',
     ];
 
     /** @var array<string,string>|null */

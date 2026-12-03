@@ -231,6 +231,9 @@ class EvaluationService
                 'weight' => $weight,
                 'note'   => $cell->note ?? null,
                 'photos' => $cell ? $cell->attachments->map(fn ($a) => '/storage/' . $a->path)->values() : [],
+                // Same files, with kind/status/poster so the grid can show a
+                // video as a video. `photos` stays for the current frontend.
+                'media'  => $cell ? $cell->attachments->map(fn ($a) => $a->toApiArray())->values() : [],
             ];
         }
 
@@ -352,6 +355,7 @@ class EvaluationService
                 'verdict_source'  => $source,
                 'note'            => $verdictRow->note ?? null,
                 'photos'          => $verdictRow ? $verdictRow->attachments->map(fn ($a) => '/storage/' . $a->path)->values() : [],
+                'media'           => $verdictRow ? $verdictRow->attachments->map(fn ($a) => $a->toApiArray())->values() : [],
                 'historical'      => $historical,
 
                 // ── the completion gate ──
