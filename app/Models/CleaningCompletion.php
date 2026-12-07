@@ -21,13 +21,24 @@ class CleaningCompletion extends Model
         'completed_at',
         'completed_by_user_id',
         'note',
+        'due_at',
     ];
 
     protected $casts = [
         'period_start' => 'date',
         'period_end'   => 'date',
         'completed_at' => 'datetime',
+        // The deadline frozen when this was logged; null = the task had none.
+        'due_at'       => 'datetime',
     ];
+
+    /** Was the work logged after the deadline that applied at the time? */
+    public function isLate(): bool
+    {
+        return $this->due_at
+            && $this->completed_at
+            && $this->completed_at->gt($this->due_at);
+    }
 
     public function task(): BelongsTo
     {

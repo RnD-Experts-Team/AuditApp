@@ -8,6 +8,7 @@ use App\Models\Employee;
 use App\Models\Store;
 use App\Services\Cleaning\CleaningCompletionService;
 use App\Services\Cleaning\CleaningDueService;
+use App\Services\Media\AttachmentUploader;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -61,8 +62,10 @@ class CleaningDueController extends Controller
             'employee_ids'   => ['required', 'array', 'min:1'],
             'employee_ids.*' => ['integer', 'exists:employees,id'],
             'note'           => ['nullable', 'string'],
+            // Photos AND videos now. The ceiling comes from the runtime
+            // settings, so the client raises or lowers it himself.
             'photos'         => ['nullable', 'array'],
-            'photos.*'       => ['file', 'image', 'max:10240'],
+            'photos.*'       => AttachmentUploader::fileRules(),
         ]);
 
         $completion = $this->completion->complete(

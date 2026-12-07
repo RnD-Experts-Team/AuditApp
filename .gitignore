@@ -29,3 +29,5 @@ yarn-error.log
 /.zed
 docker-compose.yml
 /docs/
+# dev server proxy log (local only)
+/devserver/caddy-access.log

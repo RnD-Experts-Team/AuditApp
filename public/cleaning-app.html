@@ -210,13 +210,15 @@
           <button data-view="eval" data-role="audit">▤ Evaluation</button>
           <button data-view="notif" data-role="both">🔔 Notifications</button>
           <button data-view="storeitems" data-role="both">📋 My Store Items</button>
+          <button data-view="feedback" data-role="both">💬 Feedback</button>
+          <button data-view="media" data-role="audit">🎞 Media &amp; Storage</button>
         </div>
       </div>
     </div>
     <!-- This page is served straight out of public/ with no cache headers, so a
          plain reload can silently keep an old copy. Bump this when the JS changes;
          if the footer does not match what you expect, hard-reload (Ctrl+Shift+R). -->
-    <div class="foot">Live tester · talks to /api · build 2026-09-01e</div>
+    <div class="foot">Live tester · talks to /api · build 2026-11-30a<br><span style="opacity:.6">+ per-task proof toggle · video · feedback · retention</span></div>
   </aside>
 
   <div class="main">
@@ -267,7 +269,7 @@
         <div class="card">
           <div class="hd"><h3>Existing tasks</h3><div class="spacer"></div><button class="btn sm" onclick="loadTasks()">↻ Refresh</button></div>
           <table>
-            <thead><tr><th>Name</th><th>Frequency</th><th>Stores</th><th>Starts</th><th></th></tr></thead>
+            <thead><tr><th>Name</th><th>Frequency</th><th>Proof</th><th>Finish by</th><th>Stores</th><th>Starts</th><th></th></tr></thead>
             <tbody id="taskList"></tbody>
           </table>
         </div>
@@ -288,7 +290,32 @@
             <div class="field"><label>Starts at <span class="req">*</span> <span class="hint">(anchor date)</span></label><input id="cStart" type="date" value="2026-07-20"></div>
             <div class="field"><label>Ends at <span class="hint">(optional — recurrence stop)</span></label><input id="cEnd" type="date"></div>
             <div class="field full"><label>Assign to store ids <span class="req">*</span> <span class="hint">(comma separated)</span></label><input id="cStores" value="1"></div>
-            <div class="field full"><label>Attachment on completion</label><div class="note" id="attNote" style="margin:0">Required (daily/weekly/monthly).</div></div>
+            <!-- THE CLIENT'S ASK: this used to be a read-only note saying what
+                 the frequency had decided. It is a switch now — his choice,
+                 per task. "Auto" keeps the old behaviour for anyone who does
+                 not care. -->
+            <div class="field full"><label>Proof on completion <span class="hint">(photo or video)</span></label>
+              <div class="seg" id="proofSeg" style="margin-top:6px">
+                <button class="on" data-p="auto">Auto (by frequency)</button>
+                <button data-p="yes">Required</button>
+                <button data-p="no">Not needed</button>
+              </div>
+              <div class="note" id="attNote" style="margin:8px 0 0">Required (daily/weekly/monthly).</div>
+            </div>
+
+            <!-- The second thing the client asked to own: some tasks have a
+                 time they must be finished by, most do not, and HE decides. -->
+            <div class="field full" id="dueTimeField"><label>Finish by <span class="hint">(deadline)</span></label>
+              <div class="seg" id="dueSeg" style="margin-top:6px">
+                <button class="on" data-d="none">No deadline</button>
+                <button data-d="time">By a time</button>
+              </div>
+              <div id="dueTimeRow" class="interval-row hide" style="margin-top:8px">
+                <span class="hint">must be done before</span>
+                <input type="time" id="cDueTime" value="10:00" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px">
+              </div>
+              <div class="note" id="dueNote" style="margin:8px 0 0"></div>
+            </div>
           </div>
           <div class="form-foot"><button class="btn" id="cancelEditBtn" style="display:none" onclick="cancelEdit()">Cancel edit</button><button class="btn" onclick="go('tasks')">Close</button><button class="btn pri" id="saveTaskBtn" onclick="saveTask()">Create task</button></div>
         </div>
@@ -340,6 +367,46 @@
           <table><thead><tr><th>Item</th><th>Status</th><th>Notice</th><th>Photos</th></tr></thead><tbody id="siRows"></tbody></table>
         </div>
       </section>
+
+      <!-- FEEDBACK — auditor writes, store manager reads. The whole point is
+           that nothing is said outside this dashboard. -->
+      <section id="v-feedback" class="hidden">
+        <div class="card">
+          <div class="hd"><h3>Send feedback to the store manager</h3><div class="spacer"></div>
+            <span class="hint">store <b id="fbStoreLbl">1</b></span></div>
+          <div class="form-grid" style="grid-template-columns:1fr">
+            <div class="field full"><label>Message <span class="req">*</span></label>
+              <textarea id="fbBody" placeholder="What should the manager fix?" style="min-height:80px"></textarea></div>
+            <div class="field full"><label>About a task <span class="hint">(optional)</span></label>
+              <select id="fbTask" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%"><option value="">— general, not about one task —</option></select></div>
+          </div>
+          <div class="form-foot"><div id="fbError" style="color:var(--fail);font-size:12.5px;font-weight:600"></div><div class="spacer"></div>
+            <button class="btn pri" onclick="sendFeedback()">✉ Send</button></div>
+        </div>
+        <div class="card">
+          <div class="hd"><h3>Inbox</h3><span class="st-pill st-pending" id="fbUnread">0 unread</span><div class="spacer"></div>
+            <label class="hint" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="fbOnlyUnread" onchange="loadFeedback()"> unread only</label>
+            <button class="btn sm" onclick="loadFeedback()">↻ Refresh</button></div>
+          <div class="note">Everything the auditor has sent this store. "Mark read" is the manager's acknowledgement — the first time is kept, so you can tell how long a note sat unread.</div>
+          <table><thead><tr><th>Message</th><th>About</th><th>From</th><th>Sent</th><th>Read</th><th></th></tr></thead><tbody id="fbRows"></tbody></table>
+        </div>
+      </section>
+
+      <!-- MEDIA & STORAGE — what the files cost, and the retention knobs. -->
+      <section id="v-media" class="hidden">
+        <div class="card">
+          <div class="hd"><h3>Disk usage</h3><div class="spacer"></div><button class="btn sm" onclick="loadMedia()">↻ Refresh</button></div>
+          <div class="note">What the proof files take up now, and how much compression saved. The sweep itself runs nightly (<code>cleaning:archive-media</code>) — run it with <code>--dry-run</code> first to see what it would free without deleting anything.</div>
+          <div id="mediaStats" style="padding:16px 18px"></div>
+        </div>
+        <div class="card">
+          <div class="hd"><h3>Uploads, retention &amp; deadlines</h3><div class="spacer"></div><span class="hint">saved to cleaning_settings — no deploy needed</span></div>
+          <div class="note" id="mediaSettingsNote">These are yours to change. Archive = the video / full-size photo is deleted and only the thumbnail is kept. Purge = the thumbnail goes too. <b>Neither ever deletes the completion record</b> — only files.</div>
+          <div class="form-grid" id="mediaSettings"></div>
+          <div class="form-foot"><div id="mediaError" style="color:var(--fail);font-size:12.5px;font-weight:600"></div><div class="spacer"></div>
+            <button class="btn pri" onclick="saveMediaSettings()">✓ Save settings</button></div>
+        </div>
+      </section>
     </div>
   </div>
 </div>
@@ -358,7 +425,7 @@
   <div class="rpt-modal-bd" style="background:#fff">
     <div class="field" style="margin-bottom:16px"><label>Who did it? <span class="req">*</span></label><div class="chips" id="cmpEmployees" style="margin-top:6px"></div></div>
     <div class="field" style="margin-bottom:16px"><label>Notes</label><textarea id="cmpNotes" style="border:1px solid var(--line);border-radius:8px;padding:10px;width:100%;min-height:56px;margin-top:6px"></textarea></div>
-    <div class="field"><label id="cmpPhotoLabel">Photos</label><div id="cmpPhoto" style="margin-top:8px"></div><input type="file" id="cmpFile" accept="image/*" multiple style="display:none" onchange="onPhotoPick(this)"></div>
+    <div class="field"><label id="cmpPhotoLabel">Proof</label><div id="cmpPhoto" style="margin-top:8px"></div><input type="file" id="cmpFile" accept="image/*,video/*" multiple style="display:none" onchange="onPhotoPick(this)"></div>
     <div id="cmpError" style="color:var(--fail);font-size:12.5px;font-weight:600;margin-top:12px"></div>
   </div>
   <div class="rpt-modal-ft"><div class="spacer"></div><button class="btn" onclick="closeComplete()">Cancel</button><button class="btn pri" onclick="saveComplete()">✓ Mark done</button></div>
@@ -372,7 +439,7 @@
   <div class="rpt-modal-bd" style="background:#fff">
     <div class="field" style="margin-bottom:16px"><label>Verdict <span class="req">*</span></label><div class="seg" id="gradeSeg" style="margin-top:6px"></div></div>
     <div class="field" style="margin-bottom:16px"><label>Notice</label><textarea id="gradeNote" style="border:1px solid var(--line);border-radius:8px;padding:10px;width:100%;min-height:56px;margin-top:6px" placeholder="What did you find?"></textarea></div>
-    <div class="field"><label>Photos</label><div id="gradePhoto" style="margin-top:8px"></div><input type="file" id="gradeFile" accept="image/*" multiple style="display:none" onchange="onGradePhotoPick(this)"></div>
+    <div class="field"><label>Photos / videos</label><div id="gradePhoto" style="margin-top:8px"></div><input type="file" id="gradeFile" accept="image/*,video/*" multiple style="display:none" onchange="onGradePhotoPick(this)"></div>
     <div id="gradeExisting"></div>
     <div id="gradeError" style="color:var(--fail);font-size:12.5px;font-weight:600;margin-top:12px"></div>
   </div>
@@ -658,7 +725,11 @@ function briefErr(d){ if(!d) return 'error'; if(typeof d==='string') return d.sl
 /* ---------------- DUE (compute on read) ---------------- */
 let WINS=[], DUE_EMPLOYEES=[];
 function dueDate(){ return $('#dueDate').value || new Date().toISOString().slice(0,10); }
-function stCls(s){ return s==='overdue'?'failed':s; }   // reuse st-failed styling for overdue
+// overdue reuses the red "failed" styling. done_late gets the amber "pending"
+// one, deliberately NOT red: the task WAS done, and colouring it like a failure
+// would tell the store it lost something it did not.
+function stCls(s){ return s==='overdue'?'failed':(s==='done_late'?'pending':s); }
+function stLabel(s){ return s==='done_late'?'done · late':s; }
 async function loadDue(){
   $('#storeLabel').textContent=`store ${cfg.store()} · ${dueDate()}`;
   const r=await api('GET',`/cleaning/stores/${cfg.store()}/dates/${dueDate()}/due`);
@@ -666,12 +737,16 @@ async function loadDue(){
   DUE_EMPLOYEES = (r.data&&r.data.employees)||[];   // employees come with the due response now
   $('#winRows').innerHTML = WINS.length? WINS.map((it,i)=>{
     const period=`${it.period?.[0]||''} → ${it.period?.[1]||''}`;
-    const done=it.status==='done';
+    // Undo belongs on anything completed — late completions included.
+    const done=it.status==='done'||it.status==='done_late';
+    const deadline = it.due_time
+      ? `<small class="hint">⏰ before ${it.due_time}</small>`
+      : '<small class="hint">no deadline</small>';
     return `<tr>
       <td><div class="taskname">${it.label||'(task)'}<small>weight ${it.weight??'—'} · photo ${it.photo_required?'required':'optional'}${it.done_by&&it.done_by.length?' · by '+it.done_by.join(', '):''}</small></div></td>
       <td><span class="freq">${it.frequency||'—'}</span></td>
-      <td><div class="win">${period}</div></td>
-      <td><span class="st-pill st-${stCls(it.status)}">${it.status}</span></td>
+      <td><div class="win">${period}<br>${deadline}</div></td>
+      <td><span class="st-pill st-${stCls(it.status)}"${it.is_late?' title="Finished after the deadline — it still counts as done"':''}>${stLabel(it.status)}</span></td>
       <td style="white-space:nowrap">
         ${it.has_history
           ? `<button class="btn link" onclick="openHistory(${i})">History (${it.completions_count})</button>`
@@ -680,6 +755,29 @@ async function loadDue(){
         ${done?`<button class="btn link" onclick="undo(${i})">Undo</button>`:`<button class="btn link" onclick="openComplete(${i})">Complete</button>`}
       </td></tr>`;
   }).join('') : `<tr><td colspan="5" class="rolegate">Nothing due on this date. Create a task for this store, or change the date.</td></tr>`;
+}
+
+/**
+ * One attachment thumbnail.
+ *
+ * The API may hand back either a bare URL string (the old shape) or an object
+ * carrying kind/status/thumbnail — so handle both, or an older endpoint that
+ * has not been widened yet renders nothing at all.
+ */
+function mediaThumb(p){
+  const url   = typeof p==='string' ? p : (p.url||p.path||'');
+  const kind  = typeof p==='string' ? (/\.(mp4|mov|webm|mkv|3gp)(\?|$)/i.test(url)?'video':'image') : (p.kind||'image');
+  const status= typeof p==='string' ? 'ready' : (p.status||'ready');
+  const poster= typeof p==='string' ? '' : (p.thumbnail_url||p.thumbnail_path||'');
+
+  if(status==='pending'||status==='processing')
+    return `<span class="attach" title="Compression is still running; the file is already saved">⏳ processing…</span>`;
+  if(!url) return `<span class="attach" title="The file was archived; the record is kept">🗄 archived</span>`;
+
+  if(kind==='video')
+    return `<a href="${url}" target="_blank" title="Open video"><video class="ph-thumb" src="${url}"${poster?` poster="${poster}"`:''} muted preload="metadata" style="object-fit:cover"></video></a>`;
+
+  return `<a href="${url}" target="_blank"><img class="ph-thumb" src="${url}" alt="photo"></a>`;
 }
 
 async function openHistory(i){
@@ -692,10 +790,10 @@ async function openHistory(i){
     const who=(h.done_by||[]).join(', ')||'—';
     const col=h.status==='done'?'var(--pass)':h.status==='overdue'?'var(--fail)':'var(--pend)';
     return `<div class="tl-item"><div class="tl-dot" style="background:${col}"></div><div class="tl-body">
-      <b>${h.status} — ${who}</b>
+      <b>${stLabel(h.status)} — ${who}</b>${h.due_time?`<span class="hint"> · deadline ${h.due_time}</span>`:''}
       <span class="win-tag">Period ${h.period?.[0]||''}–${h.period?.[1]||''}${h.done_at?' · done '+h.done_at.slice(0,16).replace('T',' '):''}</span>
       ${h.note?`<div class="meta">${h.note}</div>`:''}
-      ${(h.photos&&h.photos.length)?`<div class="ph-row">${h.photos.map(u=>`<a href="${u}" target="_blank"><img class="ph-thumb" src="${u}" alt="photo"></a>`).join('')}</div>`:(h.has_photo?`<span class="attach">📎 photo</span>`:'')}
+      ${(h.photos&&h.photos.length)?`<div class="ph-row">${h.photos.map(mediaThumb).join('')}</div>`:(h.has_photo?`<span class="attach">📎 proof</span>`:'')}
     </div></div>`;}).join('') : `<div class="rolegate">No history in range.</div>`;
   $('#overlay').classList.add('on');$('#drawer').classList.add('on');
 }
@@ -714,7 +812,11 @@ function openComplete(i){
   $('#cmpSub').textContent=`store ${cfg.store()} · ${it.frequency||''} · ${dueDate()}`;
   $('#cmpNotes').value=''; $('#cmpError').textContent='';
   const req=!!it.photo_required;
-  $('#cmpPhotoLabel').innerHTML=req?'Photos <span class="req">*</span> <span class="hint">at least one required</span>':'Photos <span class="hint">(optional)</span>';
+  // Says which it is, in words, because the whole feature is that this now
+  // differs per task — the person closing it should not have to guess.
+  $('#cmpPhotoLabel').innerHTML=req
+    ? 'Photo or video <span class="req">*</span> <span class="hint">this task asks for proof</span>'
+    : 'Photo or video <span class="hint">(optional — this task does not ask for proof)</span>';
   renderCmpPhoto();
   const emps=DUE_EMPLOYEES;   // already loaded with the due response
   $('#cmpEmployees').innerHTML = emps.length? emps.map(e=>`<label class="chip" onclick="toggleEmp(${e.id},this)"><input type="checkbox" value="${e.id}"> ${e.name||('#'+e.id)}</label>`).join('') : '<span class="hint">No employees for this store (sync from HiringPizza, or seed one).</span>';
@@ -722,9 +824,21 @@ function openComplete(i){
 }
 function toggleEmp(id,el){const cb=el.querySelector('input');cb.checked=!cb.checked;el.classList.toggle('on',cb.checked);
   CMP.employees=$$('#cmpEmployees input:checked').map(x=>Number(x.value));}
+function mb(bytes){ return (bytes/1048576).toFixed(1)+' MB'; }
 function renderCmpPhoto(){
-  const chips=CMP.files.map((f,i)=>`<div class="photo-chip">📎 ${f.name}<button onclick="removeCmpPhoto(${i})" style="border:0;background:none;color:var(--fail);font-weight:700;cursor:pointer">✕</button></div>`).join('');
-  $('#cmpPhoto').innerHTML=`<div class="ph-row" style="margin-bottom:8px">${chips}</div><button class="btn sm" onclick="document.getElementById('cmpFile').click()">⤒ Add photo(s)</button>`;
+  const chips=CMP.files.map((f,i)=>{
+    const vid=(f.type||'').startsWith('video/');
+    return `<div class="photo-chip">${vid?'🎬':'📎'} ${f.name} <span class="hint">${mb(f.size)}</span>`
+      + `<button onclick="removeCmpPhoto(${i})" style="border:0;background:none;color:var(--fail);font-weight:700;cursor:pointer">✕</button></div>`;
+  }).join('');
+  const total=CMP.files.reduce((s,f)=>s+f.size,0);
+  const hasVideo=CMP.files.some(f=>(f.type||'').startsWith('video/'));
+  $('#cmpPhoto').innerHTML=`<div class="ph-row" style="margin-bottom:8px">${chips}</div>`
+    + `<button class="btn sm" onclick="document.getElementById('cmpFile').click()">⤒ Add photo / video</button>`
+    + (CMP.files.length?` <span class="hint">${CMP.files.length} file(s) · ${mb(total)}</span>`:'')
+    // Says plainly what happens after upload, because the surprising part is
+    // that the file you see here is NOT the file that ends up stored.
+    + (hasVideo?`<div class="note" style="margin:10px 0 0">Upload now, compress later: the video is accepted at full size and shrunk in the background (720p). It may show as <b>processing</b> for a minute afterwards.</div>`:'');
 }
 function onPhotoPick(inp){CMP.files=CMP.files.concat([...inp.files]);inp.value='';renderCmpPhoto();}
 function removeCmpPhoto(i){CMP.files.splice(i,1);renderCmpPhoto();}
@@ -742,11 +856,53 @@ async function saveComplete(){
 }
 
 /* ---------------- CREATE / EDIT / DELETE TASK ---------------- */
-let FREQ='daily', EDIT_ID=null, TASKS=[];
+let FREQ='daily', EDIT_ID=null, TASKS=[], PROOF='auto';
 function setFreq(f){ FREQ=f; $$('#freqSeg button').forEach(x=>x.classList.toggle('on',x.dataset.f===f));
   $('#intervalRow').classList.toggle('hide',FREQ!=='hourly');
-  $('#attNote').textContent=FREQ==='hourly'?'Optional for hourly tasks.':'Required (daily/weekly/monthly).'; }
+  renderProofNote(); renderDueNote(); }
 $$('#freqSeg button').forEach(b=>b.onclick=()=>setFreq(b.dataset.f));
+
+function setProof(p){ PROOF=p; $$('#proofSeg button').forEach(x=>x.classList.toggle('on',x.dataset.p===p)); renderProofNote(); }
+$$('#proofSeg button').forEach(b=>b.onclick=()=>setProof(b.dataset.p));
+
+/* ---- due time: the deadline, per task ---- */
+let DUE='none';
+function setDue(d){
+  DUE=d;
+  $$('#dueSeg button').forEach(x=>x.classList.toggle('on',x.dataset.d===d));
+  $('#dueTimeRow').classList.toggle('hide',d!=='time');
+  renderDueNote();
+}
+$$('#dueSeg button').forEach(b=>b.onclick=()=>setDue(b.dataset.d));
+$('#cDueTime').onchange=renderDueNote;
+
+// "Every X hours" plus "before 10:00" is a contradiction, so the field is
+// hidden there rather than offered and then explained away.
+function renderDueNote(){
+  const hourly = FREQ==='hourly';
+  $('#dueTimeField').style.display = hourly ? 'none' : '';
+  if(hourly) return;
+
+  const t = $('#cDueTime').value || '10:00';
+  // A daily task's period IS one day, so "the last day of the day" would be
+  // nonsense — each frequency gets its own phrasing.
+  const whole = {daily:'the day', weekly:'the week', monthly:'the period'}[FREQ] || 'the period';
+  const when  = FREQ==='daily' ? 'that day' : `the last day of ${whole}`;
+
+  $('#dueNote').innerHTML = DUE==='none'
+    ? `<b>No deadline.</b> Finishing any time before the end of ${whole} counts as on time — this is how every task behaves today.`
+    : `<b>Before ${t}.</b> The task turns <b>overdue</b> at ${t} on ${when}, instead of after midnight. Work logged later is still saved, marked <b>late</b>.`;
+}
+
+// Spells out what will actually be saved. "Auto" is the only mode where the
+// frequency still decides, and the note says so rather than leaving it implied.
+function renderProofNote(){
+  const autoVal = FREQ!=='hourly';
+  $('#attNote').innerHTML =
+    PROOF==='auto' ? `Auto — for a <b>${FREQ}</b> task that means <b>${autoVal?'required':'not needed'}</b>. Pick a side to override it.`
+  : PROOF==='yes'  ? `<b>Required.</b> The task cannot be closed without a photo or video, whatever the frequency.`
+  :                  `<b>Not needed.</b> The task is logged as done or not done, with no file — this is the "Lobby / Parking" case.`;
+}
 
 async function loadTasks(){
   const r=await api('GET','/cleaning/tasks');
@@ -756,19 +912,29 @@ async function loadTasks(){
     return `<tr>
       <td><div class="taskname">${t.name}<small>${t.description||''}</small></div></td>
       <td><span class="freq">${t.frequency}${t.frequency==='hourly'&&t.interval_hours?(' /'+t.interval_hours+'h'):''}</span></td>
+      <td><span class="st-pill ${t.photo_required?'st-done':'st-pending'}" title="Click Edit to change"
+            >${t.photo_required?'required':'not needed'}</span></td>
+      <td>${t.due_time
+            ? `<span class="freq" title="Overdue at this time on the period's last day">⏰ ${String(t.due_time).slice(0,5)}</span>`
+            : '<span class="hint">—</span>'}</td>
       <td>${stores||'—'}</td>
       <td>${(t.starts_at||'').slice(0,10)}</td>
       <td style="white-space:nowrap">
         <button class="btn link" onclick="editTask(${t.id})">Edit</button>
+        <button class="btn link" onclick="toggleProof(${t.id})" title="Flip the proof requirement without opening the form">${t.photo_required?'🚫 No proof':'📷 Need proof'}</button>
         <button class="btn link" style="color:var(--fail)" onclick="deleteTask(${t.id})">Delete</button>
       </td></tr>`;
-  }).join('') : `<tr><td colspan="5" class="rolegate">No tasks yet.</td></tr>`;
+  }).join('') : `<tr><td colspan="7" class="rolegate">No tasks yet.</td></tr>`;
 }
 function editTask(id){
   const t=TASKS.find(x=>x.id===id); if(!t)return;
   EDIT_ID=id;
   $('#cName').value=t.name||''; $('#cDesc').value=t.description||''; $('#cWeight').value=t.weight??'';
   setFreq(t.frequency||'daily'); $('#cInterval').value=t.interval_hours||2;
+  // An existing task always has a concrete value, so edit never shows "auto":
+  // reopening the form must not silently re-derive what was already chosen.
+  setProof(t.photo_required?'yes':'no');
+  if(t.due_time){ $('#cDueTime').value=String(t.due_time).slice(0,5); setDue('time'); } else setDue('none');
   $('#cStart').value=(t.starts_at||'').slice(0,10); $('#cEnd').value=(t.ends_at||'').slice(0,10);
   $('#cStores').value=(t.stores||[]).map(s=>s.id).join(',');
   $('#createTitle').textContent='Edit Task #'+id;
@@ -776,9 +942,17 @@ function editTask(id){
   $('#cancelEditBtn').style.display='';
   window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'});
 }
+/** The one-click version of the client's ask: flip proof on a task from the list. */
+async function toggleProof(id){
+  const t=TASKS.find(x=>x.id===id); if(!t)return;
+  const next=!t.photo_required;
+  const r=await api('PUT','/cleaning/tasks/'+id,{body:{photo_required:next}});
+  if(r.ok){toast(`"${t.name}" — proof ${next?'required':'not needed'} ✓`);loadTasks();loadDue();}
+  else toast(briefErr(r.data),true);
+}
 function cancelEdit(){
   EDIT_ID=null;
-  $('#cName').value='';$('#cDesc').value='';$('#cWeight').value='';setFreq('daily');
+  $('#cName').value='';$('#cDesc').value='';$('#cWeight').value='';setFreq('daily');setProof('auto');setDue('none');
   $('#cEnd').value='';$('#createTitle').textContent='Create Task';$('#saveTaskBtn').textContent='Create task';$('#cancelEditBtn').style.display='none';
 }
 async function deleteTask(id){
@@ -790,6 +964,12 @@ async function saveTask(){
   const body={name:$('#cName').value,description:$('#cDesc').value||null,
     weight:$('#cWeight').value?Number($('#cWeight').value):null,
     frequency:FREQ, interval:1,
+    // Omitted entirely in "auto" mode — that is what makes the server fall
+    // back to the frequency-derived default instead of locking a value in.
+    ...(PROOF==='auto'?{}:{photo_required:PROOF==='yes'}),
+    // null clears an existing deadline; a value sets one. Always sent, so
+    // switching a task back to "No deadline" actually removes it.
+    due_time: (DUE==='time' && FREQ!=='hourly') ? $('#cDueTime').value : null,
     interval_hours:FREQ==='hourly'?Number($('#cInterval').value):null,
     starts_at:$('#cStart').value, ends_at:$('#cEnd').value||null,
     store_ids:$('#cStores').value.split(',').map(s=>Number(s.trim())).filter(Boolean)};
@@ -1644,8 +1824,129 @@ function openReport(kind){
 function closeReport(){$('#rptOverlay').classList.remove('on');$('#rptModal').classList.remove('on');}
 function exportReportImage(){const node=$('#rptCanvas');if(window.html2canvas){html2canvas(node,{scale:2,backgroundColor:'#fff'}).then(c=>{const a=document.createElement('a');a.href=c.toDataURL('image/png');a.download='report.png';a.click();});}else toast('html2canvas not loaded',true);}
 
+/* ---------------- FEEDBACK (auditor → store manager) ---------------- */
+let FEEDBACK=[];
+async function loadFeedback(){
+  $('#fbStoreLbl').textContent=cfg.store();
+
+  // The task dropdown lets a note be pinned to one task. Tasks may not be
+  // loaded yet if this page is opened first, so fetch them if needed.
+  if(!TASKS.length){ const t=await api('GET','/cleaning/tasks'); TASKS=(t.data&&t.data.data)||[]; }
+  const sel=$('#fbTask'), keep=sel.value;
+  sel.innerHTML='<option value="">— general, not about one task —</option>'
+    + TASKS.map(t=>`<option value="${t.id}">${t.name}</option>`).join('');
+  sel.value=keep;
+
+  const q={}; if($('#fbOnlyUnread').checked) q.unread=1;
+  const r=await api('GET',`/cleaning/stores/${cfg.store()}/feedback`,{query:q});
+  if(!r.ok){ $('#fbRows').innerHTML=`<tr><td colspan="6" class="rolegate">${briefErr(r.data)}</td></tr>`; return; }
+
+  FEEDBACK=(r.data&&r.data.data)||[];
+  const unread=(r.data&&r.data.unread_count)||0;
+  $('#fbUnread').textContent=`${unread} unread`;
+  $('#fbUnread').className='st-pill '+(unread?'st-pending':'st-done');
+
+  $('#fbRows').innerHTML = FEEDBACK.length ? FEEDBACK.map(f=>`<tr>
+      <td style="max-width:420px;white-space:pre-wrap">${esc(f.body)}</td>
+      <td>${f.task?`<span class="freq">${esc(f.task.name)}</span>`:'<span class="hint">general</span>'}</td>
+      <td>${f.author?esc(f.author.name||('#'+f.author.id)):'<span class="hint">—</span>'}</td>
+      <td class="win">${(f.created_at||'').slice(0,16).replace('T',' ')}</td>
+      <td>${f.read_at?`<span class="st-pill st-done">read</span><small class="hint" style="display:block">${f.read_at.slice(0,16).replace('T',' ')}</small>`:'<span class="st-pill st-pending">unread</span>'}</td>
+      <td>${f.read_at?'':`<button class="btn link" onclick="markFeedbackRead(${f.id})">Mark read</button>`}</td>
+    </tr>`).join('') : `<tr><td colspan="6" class="rolegate">Nothing sent to this store yet.</td></tr>`;
+}
+function esc(s){ return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+async function sendFeedback(){
+  const body=$('#fbBody').value.trim();
+  $('#fbError').textContent='';
+  if(!body){ $('#fbError').textContent='Write a message first.'; return; }
+
+  const payload={body};
+  if($('#fbTask').value) payload.cleaning_task_id=Number($('#fbTask').value);
+
+  const r=await api('POST',`/cleaning/stores/${cfg.store()}/feedback`,{body:payload});
+  if(r.status===201){ toast('Sent to the store manager ✓'); $('#fbBody').value=''; loadFeedback(); }
+  else $('#fbError').textContent=briefErr(r.data);
+}
+async function markFeedbackRead(id){
+  const r=await api('POST',`/cleaning/feedback/${id}/read`);
+  if(r.ok){ toast('Marked read'); loadFeedback(); } else toast(briefErr(r.data),true);
+}
+
+/* ---------------- MEDIA & STORAGE ---------------- */
+// Only the fields the client is meant to touch. Each carries the sentence that
+// explains what it does, because a number alone ("14") tells nobody anything.
+const MEDIA_FIELDS=[
+  ['media_max_upload_mb','Max upload size (MB)','number','Biggest single file accepted. PHP upload_max_filesize must be at least this.'],
+  ['media_video_max_seconds','Max video length (seconds)','number','A longer clip is refused at upload, not silently cut.'],
+  ['media_video_crf','Compression strength (CRF)','number','18 = near-original, 40 = tiny and rough. 28 is the default.'],
+  ['media_video_max_height','Video height after compression','number','720 keeps a floor or a sink clearly readable.'],
+  ['media_image_max_edge','Photo longest edge (px)','number','Photos are resized too — there are far more of them than videos.'],
+  ['media_auto_archive','Automatic sweep','bool','Off = nothing is ever deleted automatically. The master switch.'],
+  ['media_archive_after_days','Archive after (days)','number','The video / full-size photo is deleted; the thumbnail stays.'],
+  ['media_delete_after_days','Purge thumbnail after (days)','number','0 = never. Must be 0 or ≥ the archive age.'],
+  ['media_protect_finalized_days','Protect finalized evaluations (days)','number','Files of a recently finalized evaluation are skipped, so a store can still see what it was scored on.'],
+  ['task_due_time_enabled','Offer a deadline on tasks','bool','Off hides the "Finish by" field from the task form entirely.'],
+  ['task_default_due_time','Suggested deadline','time','Pre-filled when creating a task. Empty = the form opens on "No deadline".'],
+  ['task_late_counts_as_done','Late still counts as done','bool','On: late work is reported but keeps its weight. Off makes lateness cost the task its weight — this changes every store\'s score the moment you switch it.'],
+];
+let MEDIA_SETTINGS={};
+
+async function loadMedia(){
+  const u=await api('GET','/cleaning/media/usage');
+  if(u.ok){
+    const d=u.data.data, t=d.totals, n=d.next_sweep;
+    const box=(label,value,sub)=>`<div style="flex:1;min-width:150px;border:1px solid var(--line);border-radius:10px;padding:12px 14px">
+        <div class="hint" style="text-transform:uppercase;font-size:10px;font-weight:700">${label}</div>
+        <div style="font-size:20px;font-weight:700;margin-top:3px">${value}</div>
+        ${sub?`<div class="hint" style="font-size:11px">${sub}</div>`:''}</div>`;
+    $('#mediaStats').innerHTML=`<div style="display:flex;gap:10px;flex-wrap:wrap">
+        ${box('On disk now',t.human,`${t.files} file(s), ${t.videos} video(s)`)}
+        ${box('Saved by compression',t.saved_human,`${t.saved_percent}% smaller`)}
+        ${box('Archived',t.archived,`${t.purged} purged`)}
+        ${box('Still processing',t.processing,`${t.failed} failed`)}
+        ${box('Due for the next sweep',n.due_now,n.enabled?`archive after ${n.archive_after_days}d`:'sweep is OFF')}
+      </div>
+      <div class="note" style="margin:14px 0 0">To see exactly what would be freed without deleting anything:
+        <code>php artisan cleaning:archive-media --dry-run</code></div>`;
+  } else $('#mediaStats').innerHTML=`<div class="rolegate">${briefErr(u.data)}</div>`;
+
+  const s=await api('GET','/cleaning/settings');
+  if(!s.ok){ $('#mediaSettings').innerHTML=`<div class="rolegate">${briefErr(s.data)}</div>`; return; }
+  MEDIA_SETTINGS=s.data.data||{};
+  $('#mediaSettings').innerHTML=MEDIA_FIELDS.map(([key,label,type,hint])=>`
+    <div class="field"><label>${label}</label>
+      ${type==='bool'
+        ? `<div class="seg" id="seg_${key}" style="margin-top:6px">
+             <button class="${MEDIA_SETTINGS[key]?'on':''}" onclick="setMediaBool('${key}',true)">On</button>
+             <button class="${MEDIA_SETTINGS[key]?'':'on'}" onclick="setMediaBool('${key}',false)">Off</button></div>`
+        : type==='time'
+        ? `<input id="ms_${key}" type="time" value="${MEDIA_SETTINGS[key]??''}">`
+        : `<input id="ms_${key}" type="number" value="${MEDIA_SETTINGS[key]??''}">`}
+      <span class="hint">${hint}</span></div>`).join('');
+}
+function setMediaBool(key,val){
+  MEDIA_SETTINGS[key]=val;
+  $$('#seg_'+key+' button').forEach((b,i)=>b.classList.toggle('on',(i===0)===val));
+}
+async function saveMediaSettings(){
+  $('#mediaError').textContent='';
+  const body={};
+  MEDIA_FIELDS.forEach(([key,,type])=>{
+    if(type==='bool'){ body[key]=!!MEDIA_SETTINGS[key]; return; }
+    const v=$('#ms_'+key).value;
+    // A time is sent even when blank — '' is how you clear the suggestion.
+    if(type==='time'){ body[key]=v||null; return; }
+    if(v!=='') body[key]=Number(v);
+  });
+  const r=await api('PUT','/cleaning/settings',{body});
+  if(r.ok){ toast('Settings saved ✓'); loadMedia(); }
+  else $('#mediaError').textContent=briefErr(r.data);
+}
+
 /* ---------------- NAV / ROLES ---------------- */
-const TITLES={tasks:'Tasks',create:'Create Task',eval:'Evaluation',notif:'Notifications',storeitems:'My Store Items'};
+const TITLES={tasks:'Tasks',create:'Create Task',eval:'Evaluation',notif:'Notifications',storeitems:'My Store Items',feedback:'Feedback',media:'Media & Storage'};
 // True until the period list has been fetched. go() still switches the view
 // while booting, it just does not load data yet — see /* init */ at the bottom.
 let BOOTING=false;
@@ -1653,7 +1954,8 @@ function go(view){$$('.main section').forEach(s=>s.classList.add('hidden'));$('#
   $$('#ccSub button').forEach(b=>b.classList.toggle('on',b.dataset.view===view));
   $('#pageTitle').textContent=TITLES[view];$('#crumb').textContent=TITLES[view];
   if(BOOTING) return;
-  if(view==='tasks')loadDue(); if(view==='eval')loadEval(); if(view==='create')loadTasks(); if(view==='notif')loadNotifications(); if(view==='storeitems')loadStoreItems();}
+  if(view==='tasks')loadDue(); if(view==='eval')loadEval(); if(view==='create')loadTasks(); if(view==='notif')loadNotifications(); if(view==='storeitems')loadStoreItems();
+  if(view==='feedback')loadFeedback(); if(view==='media')loadMedia();}
 $$('#ccSub button').forEach(b=>b.onclick=()=>go(b.dataset.view));
 const META={manager:{name:'Store Manager',role:'own store',av:'SM'},audit:{name:'Auditor',role:'all stores',av:'AU'},super:{name:'Super Admin',role:'full',av:'SA'}};
 function applyRole(){const r=$('#role').value,m=META[r];$('#whoName').textContent=m.name;$('#whoRole').textContent=m.role;$('#avatar').textContent=m.av;
@@ -1671,6 +1973,8 @@ function reloadView(){const v=$$('#ccSub button.on')[0]?.dataset.view||'tasks';g
 // single load once we actually have a key.
 BOOTING=true;
 applyRole();
+renderProofNote();   // the static markup is a placeholder; show the real text at once
+renderDueNote();
 (async () => {
   await populatePeriodKeyOptions();
   syncDueDateFromPeriod();

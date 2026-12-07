@@ -70,7 +70,7 @@ class CleaningDueService
         }
 
         return CleaningCompletion::query()
-            ->with(['employees:id,first_name,middle_name,last_name', 'attachments:id,cleaning_completion_id,path'])
+            ->with(['employees:id,first_name,middle_name,last_name', 'attachments:id,cleaning_completion_id,path,kind,mime,thumbnail_path,size_bytes,duration_seconds,width,height,status,archived_at'])
             ->where('store_id', $storeId)
             ->whereIn('cleaning_task_id', $taskIds)
             ->where(function ($q) use ($periodStarts) {
@@ -121,23 +121,30 @@ class CleaningDueService
 
         // 1) real completions — always included, regardless of date
         $completions = CleaningCompletion::query()
-            ->with(['employees:id,first_name,middle_name,last_name', 'attachments:id,cleaning_completion_id,path'])
+            ->with(['employees:id,first_name,middle_name,last_name', 'attachments:id,cleaning_completion_id,path,kind,mime,thumbnail_path,size_bytes,duration_seconds,width,height,status,archived_at'])
             ->where('cleaning_task_id', $task->id)
             ->where('store_id', $storeId)
             ->get();
 
         foreach ($completions as $c) {
-            $key = $c->period_start->toDateString();
+            $key      = $c->period_start->toDateString();
+            $deadline = $this->deadlineFor($task, $c->period_end, $c);
+            $status   = $this->status($c, $c->period_end, $task);
+
             $byPeriod[$key] = [
                 'task_id'   => $task->id,
                 'label'     => $task->name,
                 'frequency' => $task->frequency,
                 'period'    => [$key, $c->period_end->toDateString()],
-                'status'    => 'done',
+                'status'    => $status,
+                'due_time'  => $task->dueTimeShort(),
+                'due_at'    => $deadline->toIso8601String(),
+                'is_late'   => $status === 'done_late',
                 'done_at'   => $c->completed_at?->toIso8601String(),
                 'done_by'   => $c->employees->map(fn ($e) => trim("{$e->first_name} {$e->last_name}"))->values(),
                 'has_photo' => $c->attachments->isNotEmpty(),
                 'photos'    => $this->photoUrls($c),
+                'media'     => $this->mediaFor($c),
                 'note'      => $c->note,
             ];
         }
@@ -154,17 +161,25 @@ class CleaningDueService
             if (isset($byPeriod[$key])) {
                 continue;
             }
-            if ($pe->copy()->endOfDay()->lt(now())) {
+            // Same deadline the due list uses, so a period cannot read as
+            // overdue in one view and pending in the other.
+            $deadline = $task->deadlineFor($pe);
+
+            if ($deadline->lt(now())) {
                 $byPeriod[$key] = [
                     'task_id'   => $task->id,
                     'label'     => $task->name,
                     'frequency' => $task->frequency,
                     'period'    => [$key, $pe->toDateString()],
                     'status'    => 'overdue',
+                    'due_time'  => $task->dueTimeShort(),
+                    'due_at'    => $deadline->toIso8601String(),
+                    'is_late'   => false,
                     'done_at'   => null,
                     'done_by'   => [],
                     'has_photo' => false,
                     'photos'    => [],
+                    'media'     => [],
                     'note'      => null,
                 ];
             }
@@ -208,7 +223,8 @@ class CleaningDueService
     ): array {
         [$periodStart, $periodEnd] = $this->schedule->periodBounds($task, $date);
 
-        $status = $this->status($completion, $periodEnd);
+        $status   = $this->status($completion, $periodEnd, $task);
+        $deadline = $this->deadlineFor($task, $periodEnd, $completion);
 
         return [
             'task_id'        => $task->id,
@@ -219,6 +235,14 @@ class CleaningDueService
             'photo_required' => (bool) $task->photo_required,
             'period'         => [$periodStart->toDateString(), $periodEnd->toDateString()],
             'status'         => $status,
+
+            // The clock side of the task. `due_time` is what the client set on
+            // the task (null = none); `due_at` is the actual moment this
+            // period's work stops being on time; `is_late` saves the client
+            // from comparing two timestamps to colour one badge.
+            'due_time'       => $task->dueTimeShort(),
+            'due_at'         => $deadline->toIso8601String(),
+            'is_late'        => $status === 'done_late',
             'completion_id'  => $completion?->id,
             'done_at'        => $completion?->completed_at?->toIso8601String(),
             'done_by'        => $completion
@@ -226,6 +250,7 @@ class CleaningDueService
                 : [],
             'has_photo'      => $completion ? $completion->attachments->isNotEmpty() : false,
             'photos'         => $completion ? $this->photoUrls($completion) : [],
+            'media'          => $completion ? $this->mediaFor($completion) : [],
             'note'           => $completion?->note,
 
             // Lets the client decide whether to offer the history view WITHOUT
@@ -254,22 +279,66 @@ class CleaningDueService
     private function photoUrls(CleaningCompletion $c): array
     {
         return $c->attachments
-            ->map(fn ($a) => '/storage/' . ltrim($a->path, '/'))
+            ->map(fn ($a) => '/storage/' . ltrim((string) $a->path, '/'))
             ->values()
             ->all();
     }
 
-    private function status(?CleaningCompletion $completion, Carbon $periodEnd): string
+    /**
+     * The same attachments with everything a client needs to render them —
+     * image or video, ready or still compressing, archived or not.
+     *
+     * `photos` above is kept beside this one on purpose: it is what the current
+     * frontend reads, and silently changing an array of strings into an array
+     * of objects would break it on deploy. New screens read `media`.
+     *
+     * @return array<int, array<string,mixed>>
+     */
+    private function mediaFor(CleaningCompletion $c): array
     {
+        return $c->attachments->map(fn ($a) => $a->toApiArray())->values()->all();
+    }
+
+    /**
+     * done · done_late · pending · overdue
+     *
+     * The deadline is the task's own (CleaningTask::deadlineFor) — the due_time
+     * when it has one, the end of the period's last day when it does not. A
+     * task due "by 10:00" is therefore overdue at 10:01 that morning, not after
+     * midnight, which is the whole point: a warning that arrives once the shift
+     * has gone home warns nobody.
+     *
+     * `done_late` is still DONE. Refusing or hiding a late completion would
+     * record "not cleaned" for a store that cleaned, so it is reported, not
+     * punished — the same rule CleaningCompletionLookup::anyLate() follows.
+     */
+    private function status(?CleaningCompletion $completion, Carbon $periodEnd, CleaningTask $task): string
+    {
+        $deadline = $this->deadlineFor($task, $periodEnd, $completion);
+
         if ($completion) {
-            return 'done';
+            return $completion->completed_at && $completion->completed_at->gt($deadline)
+                ? 'done_late'
+                : 'done';
         }
 
-        // overdue = the period's last day is already over and nothing was logged
-        if ($periodEnd->copy()->endOfDay()->lt(now())) {
-            return 'overdue';
+        return $deadline->lt(now()) ? 'overdue' : 'pending';
+    }
+
+    /**
+     * The deadline to judge one period by.
+     *
+     * For a completion already on record, the frozen `due_at` wins: it is the
+     * deadline that actually applied when the work was logged. Changing the
+     * task's due_time afterwards must never turn yesterday's on-time work into
+     * a late entry in a report the store has already been given.
+     */
+    private function deadlineFor(CleaningTask $task, Carbon $periodEnd, ?CleaningCompletion $completion = null): Carbon
+    {
+        if ($completion?->due_at) {
+            return $completion->due_at->copy();
         }
 
-        return 'pending';
+        return $task->deadlineFor($periodEnd);
     }
 }

@@ -5,6 +5,7 @@ namespace App\Services\Cleaning;
 use App\Models\CleaningCompletion;
 use App\Models\CleaningTask;
 use App\Models\Store;
+use App\Services\Media\AttachmentUploader;
 use App\Services\Nats\EventFactory;
 use App\Services\Nats\OutboxService;
 use Carbon\CarbonInterface;
@@ -24,6 +25,7 @@ class CleaningCompletionService
         private readonly EventFactory $events,
         private readonly OutboxService $outbox,
         private readonly CleaningScheduleService $schedule,
+        private readonly AttachmentUploader $uploader,
     ) {
     }
 
@@ -55,11 +57,13 @@ class CleaningCompletionService
             ->whereDate('period_start', $periodStart->toDateString())
             ->first();
 
-        // Rule 2: photo required for daily/weekly/monthly, optional for hourly.
-        $hasPhoto = !empty($photos) || ($existing && $existing->attachments()->exists());
-        if ($task->photo_required && !$hasPhoto) {
+        // Rule 2: visual proof, but only where the task asks for it. The flag is
+        // the client's per-task choice now, not something derived from the
+        // frequency — "Parking" and "Lobby" are logged, not photographed.
+        $hasProof = !empty($photos) || ($existing && $existing->attachments()->exists());
+        if ($task->photo_required && !$hasProof) {
             throw ValidationException::withMessages([
-                'photos' => 'At least one photo is required for this task before it can be marked done.',
+                'photos' => 'At least one photo or video is required for this task before it can be marked done.',
             ]);
         }
 
@@ -72,13 +76,17 @@ class CleaningCompletionService
             ]);
             $completion->period_end = $periodEnd->toDateString();
             $completion->completed_at = now();
+            // Freeze the deadline that applies right now. Editing the task's
+            // due_time later must not re-judge work already logged — the same
+            // reason the evaluation grid snapshots an item's weight.
+            $completion->due_at = $task->deadlineFor($periodEnd);
             $completion->completed_by_user_id = $completedByUserId;
             $completion->note = $note;
             $completion->save();
 
-            foreach ($photos as $photo) {
-                $completion->attachments()->create(['path' => $photo->store('cleaning', 'public')]);
-            }
+            // Photos AND videos. Each is stored as-is and queued for
+            // compression — the store's phone is not kept waiting on ffmpeg.
+            $this->uploader->storeMany($completion->attachments(), $photos, 'cleaning');
 
             $completion->employees()->sync($employeeIds);
 

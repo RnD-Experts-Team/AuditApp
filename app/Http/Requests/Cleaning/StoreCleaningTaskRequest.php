@@ -20,6 +20,13 @@ class StoreCleaningTaskRequest extends FormRequest
             'description' => ['nullable', 'string'],
             'weight'      => ['nullable', 'integer', 'between:0,100'],
 
+            // Whether closing this task requires a photo/video. Omit it and the
+            // server falls back to the old frequency-derived default; send it
+            // and the client's choice wins. "Parking" and "Lobby" are daily
+            // tasks nobody wants to photograph, and before this flag was
+            // accepted there was no way to say so.
+            'photo_required' => ['nullable', 'boolean'],
+
             // recurrence rule
             'frequency'      => ['required', Rule::in(['daily', 'weekly', 'monthly', 'hourly'])],
             'interval'       => ['nullable', 'integer', 'min:1', 'max:365'],
