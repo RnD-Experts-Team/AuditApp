@@ -309,6 +309,7 @@ class EvaluationService
                 'expected' => 0, 'found' => 0, 'expected_period' => 0, 'found_period' => 0,
                 'coverage_pct' => 100.0, 'can_pass' => true, 'missed' => false, 'done' => true,
                 'status' => 'done', 'last_done_at' => null, 'done_by' => [], 'late' => false,
+                'not_done' => 0, 'reason_code' => null, 'reason_note' => null,
             ];
 
             // ── two different rules, deliberately not one ──
@@ -373,6 +374,17 @@ class EvaluationService
                 'completion_late'            => $cov['late'],
                 'last_done_at'               => $cov['last_done_at'],
                 'done_by'                    => $cov['done_by'],
+
+                // ── what the store DECLARED ──
+                // The manager said this would not be done and gave a reason. The
+                // cell is therefore open: the auditor reads the reason and either
+                // accepts it (N/A, which leaves the task out of the score) or
+                // does not (fail). No new verdict was needed for this — N/A has
+                // always meant "does not count".
+                'declared_not_done'          => $cov['not_done'] > 0,
+                'declared_periods'           => $cov['not_done'],
+                'declared_reason_code'       => $cov['reason_code'],
+                'declared_reason_note'       => $cov['reason_note'],
                 // The two the client actually renders: disable Pass, say why.
                 'evaluable'           => !$locked,
                 'auto_failed'         => $autoFail,

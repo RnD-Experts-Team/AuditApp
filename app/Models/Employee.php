@@ -25,8 +25,16 @@ class Employee extends Model
         ];
     }
 
+    /**
+     * Most employees have no middle name, and joining three parts blindly left
+     * a double space in the middle of every one of them — visible anywhere the
+     * name is printed, the exported sheet included.
+     */
     public function getFullNameAttribute(): string
     {
-        return trim("{$this->first_name} {$this->middle_name} {$this->last_name}");
+        return implode(' ', array_filter(
+            [$this->first_name, $this->middle_name, $this->last_name],
+            fn ($part) => trim((string) $part) !== ''
+        ));
     }
 }

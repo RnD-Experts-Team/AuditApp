@@ -2,6 +2,7 @@
 
 namespace App\Services\Cleaning;
 
+use App\Models\CleaningAssignment;
 use App\Models\CleaningCompletion;
 use App\Models\CleaningTask;
 use Carbon\Carbon;
@@ -39,8 +40,9 @@ class CleaningDueService
             $t->id => $this->schedule->periodBounds($t, $date)[0]->toDateString(),
         ])->all();
 
-        $current = $this->currentCompletions($storeId, $taskIds, $periodStarts);
-        $counts  = $this->completionCounts($storeId, $taskIds);
+        $current  = $this->currentCompletions($storeId, $taskIds, $periodStarts);
+        $counts   = $this->completionCounts($storeId, $taskIds);
+        $assigned = $this->assignmentsFor($storeId, $taskIds, $periodStarts);
 
         return $due
             ->map(fn (CleaningTask $t) => $this->itemFor(
@@ -48,6 +50,7 @@ class CleaningDueService
                 $date,
                 $current[$t->id] ?? null,
                 (int) ($counts[$t->id] ?? 0),
+                $assigned[$t->id] ?? [],
             ))
             ->values();
     }
@@ -86,6 +89,50 @@ class CleaningDueService
     }
 
     /**
+     * Who the manager put against each task for THIS period, in one query.
+     *
+     * Advisory only — nothing downstream consults it before allowing a task to
+     * be completed. It travels with the due list so the client can show the
+     * plan and pre-fill "who did it" without a second round trip.
+     *
+     * @param  int[]  $taskIds
+     * @param  array<int, string>  $periodStarts  task id => period start date
+     * @return array<int, array<int, array{id:int, name:string}>>
+     */
+    private function assignmentsFor(int $storeId, array $taskIds, array $periodStarts): array
+    {
+        if (empty($taskIds)) {
+            return [];
+        }
+
+        $rows = CleaningAssignment::query()
+            ->with('employee:id,first_name,middle_name,last_name')
+            ->where('store_id', $storeId)
+            ->whereIn('cleaning_task_id', $taskIds)
+            ->where(function ($q) use ($periodStarts) {
+                foreach ($periodStarts as $taskId => $start) {
+                    $q->orWhere(fn ($w) => $w
+                        ->where('cleaning_task_id', $taskId)
+                        ->whereDate('period_start', $start));
+                }
+            })
+            ->get();
+
+        $out = [];
+        foreach ($rows as $row) {
+            if (! $row->employee) {
+                continue;
+            }
+            $out[(int) $row->cleaning_task_id][] = [
+                'id'   => (int) $row->employee_id,
+                'name' => $row->employee->full_name,
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
      * How many completions each task has ever had, in one grouped query.
      *
      * This is what `has_history` is built from. The client used to call
@@ -102,7 +149,11 @@ class CleaningDueService
             return [];
         }
 
+        // done() on purpose: `completions_count` is an existing API field that
+        // has always meant "times this was completed". Letting declarations into
+        // it would change what a shipped number means without anyone asking.
         return CleaningCompletion::query()
+            ->done()
             ->selectRaw('cleaning_task_id, COUNT(*) as aggregate')
             ->where('store_id', $storeId)
             ->whereIn('cleaning_task_id', $taskIds)
@@ -131,21 +182,27 @@ class CleaningDueService
             $deadline = $this->deadlineFor($task, $c->period_end, $c);
             $status   = $this->status($c, $c->period_end, $task);
 
+            $isDone = $c->isDone();
+
             $byPeriod[$key] = [
-                'task_id'   => $task->id,
-                'label'     => $task->name,
-                'frequency' => $task->frequency,
-                'period'    => [$key, $c->period_end->toDateString()],
-                'status'    => $status,
-                'due_time'  => $task->dueTimeShort(),
-                'due_at'    => $deadline->toIso8601String(),
-                'is_late'   => $status === 'done_late',
-                'done_at'   => $c->completed_at?->toIso8601String(),
-                'done_by'   => $c->employees->map(fn ($e) => trim("{$e->first_name} {$e->last_name}"))->values(),
-                'has_photo' => $c->attachments->isNotEmpty(),
-                'photos'    => $this->photoUrls($c),
-                'media'     => $this->mediaFor($c),
-                'note'      => $c->note,
+                'task_id'     => $task->id,
+                'label'       => $task->name,
+                'frequency'   => $task->frequency,
+                'period'      => [$key, $c->period_end->toDateString()],
+                'status'      => $status,
+                'due_time'    => $task->dueTimeShort(),
+                'due_at'      => $deadline->toIso8601String(),
+                'is_late'     => $status === 'done_late',
+                'done_at'     => $isDone ? $c->completed_at?->toIso8601String() : null,
+                'done_by'     => $isDone
+                    ? $c->employees->map(fn ($e) => trim("{$e->first_name} {$e->last_name}"))->values()
+                    : collect(),
+                'has_photo'   => $isDone && $c->attachments->isNotEmpty(),
+                'photos'      => $isDone ? $this->photoUrls($c) : [],
+                'media'       => $isDone ? $this->mediaFor($c) : [],
+                'note'        => $isDone ? $c->note : null,
+                'reason_code' => $isDone ? null : $c->reason_code,
+                'reason_note' => $isDone ? null : $c->reason_note,
             ];
         }
 
@@ -181,6 +238,8 @@ class CleaningDueService
                     'photos'    => [],
                     'media'     => [],
                     'note'      => null,
+                    'reason_code' => null,
+                    'reason_note' => null,
                 ];
             }
         }
@@ -220,11 +279,13 @@ class CleaningDueService
         Carbon $date,
         ?CleaningCompletion $completion,
         int $completionsCount,
+        array $assigned = [],
     ): array {
         [$periodStart, $periodEnd] = $this->schedule->periodBounds($task, $date);
 
         $status   = $this->status($completion, $periodEnd, $task);
         $deadline = $this->deadlineFor($task, $periodEnd, $completion);
+        $done     = $completion && $completion->isDone() ? $completion : null;
 
         return [
             'task_id'        => $task->id,
@@ -244,14 +305,26 @@ class CleaningDueService
             'due_at'         => $deadline->toIso8601String(),
             'is_late'        => $status === 'done_late',
             'completion_id'  => $completion?->id,
-            'done_at'        => $completion?->completed_at?->toIso8601String(),
-            'done_by'        => $completion
-                ? $completion->employees->map(fn ($e) => trim("{$e->first_name} {$e->last_name}"))->values()
+
+            // Everything below describes work that was CARRIED OUT, so a
+            // declared-not-done row must answer "nothing" to all of it rather
+            // than reporting an empty completion as a real one.
+            'done_at'        => $done?->completed_at?->toIso8601String(),
+            'done_by'        => $done
+                ? $done->employees->map(fn ($e) => trim("{$e->first_name} {$e->last_name}"))->values()
                 : [],
-            'has_photo'      => $completion ? $completion->attachments->isNotEmpty() : false,
-            'photos'         => $completion ? $this->photoUrls($completion) : [],
-            'media'          => $completion ? $this->mediaFor($completion) : [],
-            'note'           => $completion?->note,
+            'has_photo'      => $done ? $done->attachments->isNotEmpty() : false,
+            'photos'         => $done ? $this->photoUrls($done) : [],
+            'media'          => $done ? $this->mediaFor($done) : [],
+            'note'           => $done?->note,
+
+            // The declaration, when there is one. `assigned_to` is the manager's
+            // plan for this period — advisory, and what the client pre-fills
+            // "who did it" from.
+            'reason_code'    => $completion?->isNotDone() ? $completion->reason_code : null,
+            'reason_note'    => $completion?->isNotDone() ? $completion->reason_note : null,
+            'declared_at'    => $completion?->isNotDone() ? $completion->created_at?->toIso8601String() : null,
+            'assigned_to'    => $assigned,
 
             // Lets the client decide whether to offer the history view WITHOUT
             // calling /tasks/{task}/history for every task just to find out.
@@ -315,6 +388,13 @@ class CleaningDueService
     private function status(?CleaningCompletion $completion, Carbon $periodEnd, CleaningTask $task): string
     {
         $deadline = $this->deadlineFor($task, $periodEnd, $completion);
+
+        // A row no longer means the work happened — check what it says first.
+        // Declaring is a settled answer, so the deadline cannot turn it overdue:
+        // the store said in time that it would not be done.
+        if ($completion?->isNotDone()) {
+            return 'not_done';
+        }
 
         if ($completion) {
             return $completion->completed_at && $completion->completed_at->gt($deadline)

@@ -75,6 +75,12 @@ class CleaningCompletionService
                 'period_end'       => $periodEnd->toDateString(),
             ]);
             $completion->period_end = $periodEnd->toDateString();
+            // Completing wins over a declaration: the manager said it would not
+            // be done, then it was. Clearing the reason keeps the row honest —
+            // a done row must never carry "why it was not done".
+            $completion->state = CleaningCompletion::STATE_DONE;
+            $completion->reason_code = null;
+            $completion->reason_note = null;
             $completion->completed_at = now();
             // Freeze the deadline that applies right now. Editing the task's
             // due_time later must not re-judge work already logged — the same
@@ -115,7 +121,90 @@ class CleaningCompletionService
     }
 
     /**
-     * Undo: remove the completion for the period that date falls in.
+     * The manager says this task will NOT be done this period, and why.
+     *
+     * Writes the SAME row a completion would use, with state = not_done. Three
+     * deliberate differences from complete():
+     *
+     *  - no employees: nobody did it, so naming people would be a lie,
+     *  - no photo rule: there is nothing to photograph,
+     *  - no auditor notification: a declaration is not work to verify, it is a
+     *    reason to read when the period is graded.
+     *
+     * Allowed while the task is still open — the client asked for it that way,
+     * because a manager knows on Monday morning that the oven will be out all
+     * week and should not have to wait for Friday to say so.
+     */
+    public function declareNotDone(
+        CleaningTask $task,
+        int $storeId,
+        CarbonInterface $date,
+        string $reasonCode,
+        ?string $reasonNote,
+        ?int $declaredByUserId
+    ): CleaningCompletion {
+        if (! in_array($reasonCode, CleaningCompletion::REASONS, true)) {
+            throw ValidationException::withMessages([
+                'reason_code' => 'Choose one of: ' . implode(', ', CleaningCompletion::REASONS) . '.',
+            ]);
+        }
+
+        $reasonNote = $reasonNote !== null ? trim($reasonNote) : null;
+
+        // 'other' says nothing on its own, so it has to be explained.
+        if ($reasonCode === 'other' && ($reasonNote === null || $reasonNote === '')) {
+            throw ValidationException::withMessages([
+                'reason_note' => 'Describe the reason when you choose "Other".',
+            ]);
+        }
+
+        [$periodStart, $periodEnd] = $this->schedule->periodBounds($task, $date);
+
+        $existing = CleaningCompletion::query()
+            ->where('cleaning_task_id', $task->id)
+            ->where('store_id', $storeId)
+            ->whereDate('period_start', $periodStart->toDateString())
+            ->first();
+
+        // Refusing here rather than overwriting: turning a completion — photos,
+        // employees and all — into "not done" is a different act from logging
+        // one, and the manager has Undo for it.
+        if ($existing && $existing->isDone()) {
+            throw ValidationException::withMessages([
+                'state' => 'This task is already marked complete for this period. Undo it first.',
+            ]);
+        }
+
+        return DB::transaction(function () use ($task, $storeId, $periodStart, $periodEnd, $reasonCode, $reasonNote, $declaredByUserId, $existing) {
+            $completion = $existing ?: new CleaningCompletion([
+                'cleaning_task_id' => $task->id,
+                'store_id'         => $storeId,
+                'period_start'     => $periodStart->toDateString(),
+            ]);
+
+            $completion->period_end   = $periodEnd->toDateString();
+            $completion->state        = CleaningCompletion::STATE_NOT_DONE;
+            $completion->reason_code  = $reasonCode;
+            $completion->reason_note  = $reasonNote ?: null;
+            // The deadline that applied when this was said, frozen for the same
+            // reason a completion freezes it.
+            $completion->due_at       = $task->deadlineFor($periodEnd);
+            // Nothing was carried out, so there is no completion moment.
+            $completion->completed_at = null;
+            $completion->completed_by_user_id = $declaredByUserId;
+            $completion->note         = null;
+            $completion->save();
+
+            // Nobody did it — any employees left over from an earlier state go.
+            $completion->employees()->sync([]);
+
+            return $completion->fresh(['employees', 'attachments', 'task']);
+        });
+    }
+
+    /**
+     * Undo: remove the row for the period that date falls in — a completion or
+     * a declaration. Both are the manager taking back what he logged.
      */
     public function uncomplete(CleaningTask $task, int $storeId, CarbonInterface $date): void
     {

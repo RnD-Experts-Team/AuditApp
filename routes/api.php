@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AuditController;
 use App\Http\Controllers\Api\CameraFormController;
 use App\Http\Controllers\Api\CameraReportController;
 use App\Http\Controllers\Api\CategoryController;
+use App\Http\Controllers\Api\Cleaning\CleaningAssignmentController;
 use App\Http\Controllers\Api\Cleaning\CleaningDueController;
 use App\Http\Controllers\Api\Cleaning\CleaningFeedbackController;
 use App\Http\Controllers\Api\Cleaning\CleaningMediaUsageController;
@@ -86,7 +87,17 @@ Route::middleware([
         // Complete / undo a task for a store on a date; per-task history.
         Route::post('stores/{store_id}/tasks/{task}/complete', [CleaningDueController::class, 'complete'])->name('cleaning.tasks.complete');
         Route::post('stores/{store_id}/tasks/{task}/uncomplete', [CleaningDueController::class, 'uncomplete'])->name('cleaning.tasks.uncomplete');
+        // "I cannot do this one, and here is why." Open while the task still is:
+        // a manager who already knows should not have to wait for the deadline.
+        Route::post('stores/{store_id}/tasks/{task}/not-done', [CleaningDueController::class, 'notDone'])->name('cleaning.tasks.not-done');
         Route::get('stores/{store_id}/tasks/{task}/history', [CleaningDueController::class, 'history'])->name('cleaning.tasks.history');
+
+        // The manager's plan for who does what. Reading it suggests last
+        // period's when nothing is saved yet; the CSV is the sheet he sends
+        // his shift, shaped like the spreadsheet this replaced.
+        Route::get('stores/{store_id}/assignments', [CleaningAssignmentController::class, 'index'])->name('cleaning.assignments.index');
+        Route::post('stores/{store_id}/assignments', [CleaningAssignmentController::class, 'store'])->name('cleaning.assignments.store');
+        Route::get('stores/{store_id}/assignments/csv', [CleaningAssignmentController::class, 'csv'])->name('cleaning.assignments.csv');
 
         // Auditor → store manager feedback. Exists so remarks stop travelling
         // over WhatsApp: written here, delivered in-app, kept on the record.
