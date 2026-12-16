@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Cleaning;
 
 use App\Http\Controllers\Controller;
+use App\Models\CleaningCompletion;
 use App\Models\CleaningTask;
 use App\Models\Employee;
 use App\Models\Store;
@@ -12,6 +13,7 @@ use App\Services\Media\AttachmentUploader;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class CleaningDueController extends Controller
 {
@@ -75,6 +77,37 @@ class CleaningDueController extends Controller
             $v['employee_ids'],
             $v['note'] ?? null,
             $request->file('photos') ?? [],
+            $request->user()?->id,
+        );
+
+        return response()->json(['data' => $completion]);
+    }
+
+    /**
+     * POST /cleaning/stores/{store_id}/tasks/{task}/not-done
+     *
+     * The manager declares that this task will not be done this period, and why.
+     * Available while the task is still open — the client asked for that: a
+     * manager who knows on Monday that the oven is out should not have to wait
+     * for the deadline to say so.
+     */
+    public function notDone(Request $request, string $store_id, CleaningTask $task): JsonResponse
+    {
+        $storeId = $this->resolveStore($request, $store_id);
+        $this->assertTaskInStore($task, $storeId);
+
+        $v = $request->validate([
+            'date'        => ['nullable', 'date'],
+            'reason_code' => ['required', 'string', Rule::in(CleaningCompletion::REASONS)],
+            'reason_note' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $completion = $this->completion->declareNotDone(
+            $task,
+            $storeId,
+            isset($v['date']) ? Carbon::parse($v['date']) : now(),
+            $v['reason_code'],
+            $v['reason_note'] ?? null,
             $request->user()?->id,
         );
 

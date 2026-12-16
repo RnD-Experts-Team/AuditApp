@@ -90,7 +90,7 @@ class CleaningCompletionLookup
      * @return array<int, array{expected:int, found:int, expected_period:int, found_period:int,
      *                          coverage_pct:float, can_pass:bool, missed:bool, done:bool,
      *                          status:string, last_done_at:?string, done_by:array<int,string>,
-     *                          late:bool}>
+     *                          late:bool, not_done:int, reason_code:?string, reason_note:?string}>
      */
     public function coverageForPeriod(
         int $storeId,
@@ -109,16 +109,29 @@ class CleaningCompletionLookup
             $ended = $starts[$task->id]['ended'] ?? [];
             $rows  = $completions[$task->id] ?? [];
 
+            // "Matched" means the store LOGGED an answer for that period —
+            // done, or declared not done with a reason. Both unlock the auditor's
+            // cell, because both give him something to judge; silence does not.
             $matchedAll   = array_values(array_intersect_key($rows, array_flip($all)));
             $matchedEnded = array_values(array_intersect_key($rows, array_flip($ended)));
+
+            // The done-only subset. Anything that describes work actually
+            // carried out — who did it, when, whether it was late — is built
+            // from this and never from the declarations.
+            $matchedDone  = array_values(array_filter($matchedAll, fn ($c) => $c->isDone()));
+            $declarations = array_values(array_filter($matchedAll, fn ($c) => $c->isNotDone()));
+            usort($declarations, fn ($a, $b) => $a->period_start <=> $b->period_start);
+            $lastDeclared = $declarations ? $declarations[count($declarations) - 1] : null;
 
             $expectedPeriod = count($all);
             $foundPeriod    = count($matchedAll);
             $expectedEnded  = count($ended);
             $foundEnded     = count($matchedEnded);
 
-            // Passing needs a completion regardless of the deadline: nothing
-            // logged means there is nothing for the auditor to judge.
+            // Passing needs the store to have LOGGED the period, regardless of
+            // the deadline: nothing logged means there is nothing for the auditor
+            // to judge. A declaration counts — the manager answered, and the
+            // auditor decides whether to accept the reason (N/A) or not (fail).
             $canPass = $expectedPeriod === 0 || $this->passesRule($expectedPeriod, $foundPeriod);
 
             // Auto-failing needs the deadline to have passed. A store still in
@@ -140,9 +153,16 @@ class CleaningCompletionLookup
                 // has done everything the period asks of it.
                 'done'         => $canPass,
                 'status'       => $this->status($canPass, $missed, $foundPeriod),
-                'last_done_at' => $this->lastDoneAt($matchedAll),
-                'done_by'      => $this->doneBy($matchedAll),
-                'late'         => $this->anyLate($matchedAll),
+                'last_done_at' => $this->lastDoneAt($matchedDone),
+                'done_by'      => $this->doneBy($matchedDone),
+                'late'         => $this->anyLate($matchedDone),
+
+                // What the store declared, for the auditor to read before he
+                // judges. The most recent declaration wins when a daily task was
+                // declared on more than one day of the period.
+                'not_done'       => count($declarations),
+                'reason_code'    => $lastDeclared?->reason_code,
+                'reason_note'    => $lastDeclared?->reason_note,
             ];
         }
 
@@ -237,6 +257,13 @@ class CleaningCompletionLookup
             return [];
         }
 
+        // whereDate, not whereIn: `period_start` is a DATE column but the model
+        // writes it through the connection's datetime format, so on a driver
+        // that keeps what it is given (SQLite) the stored value is
+        // "2026-12-10 00:00:00" and an exact match against "2026-12-10" finds
+        // nothing. MySQL truncates on write and hides it. Comparing the date
+        // part is right on both, and is what CleaningDueService already does
+        // for the same column.
         $rows = CleaningCompletion::query()
             ->with('employees:id,first_name,middle_name,last_name')
             ->where('store_id', $storeId)
@@ -244,7 +271,11 @@ class CleaningCompletionLookup
                 foreach ($pairs as $taskId => $starts) {
                     $q->orWhere(fn ($w) => $w
                         ->where('cleaning_task_id', $taskId)
-                        ->whereIn('period_start', $starts));
+                        ->where(function ($d) use ($starts) {
+                            foreach ($starts as $start) {
+                                $d->orWhereDate('period_start', $start);
+                            }
+                        }));
                 }
             })
             ->get();

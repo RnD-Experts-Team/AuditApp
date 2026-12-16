@@ -49,10 +49,15 @@ class CalendarFeedController extends Controller
     private const MAX_DAYS_GROUPED = 371;
 
     /** The statuses a day counts; `info` and cancelled are not counted. */
-    private const COUNTED = ['done' => 1, 'pending' => 1, 'overdue' => 1, 'missed' => 1, 'in_progress' => 1, 'scheduled' => 1];
+    private const COUNTED = ['done' => 1, 'not_done' => 1, 'pending' => 1, 'overdue' => 1, 'missed' => 1, 'in_progress' => 1, 'scheduled' => 1];
 
-    /** The worst status wins a day summary. */
-    private const SEVERITY = ['done' => 0, 'pending' => 1, 'overdue' => 2];
+    /**
+     * The worst status wins a day summary.
+     *
+     * `not_done` sits between done and overdue on purpose: the store settled the
+     * period and said why, which is not the same as letting it lapse in silence.
+     */
+    private const SEVERITY = ['done' => 0, 'not_done' => 1, 'pending' => 1, 'overdue' => 2];
 
     public function __construct(private readonly CleaningScheduleService $schedule)
     {
@@ -180,15 +185,23 @@ class CalendarFeedController extends Controller
         };
 
         // "task|store|period start" => true, streamed: a year of every store is a lot of rows.
+        // Split by state: a row is no longer proof the work happened, so a
+        // declared-not-done period must not be counted as done.
         $earliest = $tasks->map(fn (CleaningTask $t) => $period($t, $from)[0])->min();
         $done = [];
+        $declared = [];
         foreach (CleaningCompletion::query()->toBase()
             ->whereIn('store_id', $storeIds)
             ->whereIn('cleaning_task_id', $tasks->modelKeys())
             ->whereBetween('period_start', [$earliest->toDateString(), $to->toDateString()])
-            ->select(['cleaning_task_id', 'store_id', 'period_start'])
+            ->select(['cleaning_task_id', 'store_id', 'period_start', 'state'])
             ->cursor() as $c) {
-            $done[$c->cleaning_task_id . '|' . $c->store_id . '|' . substr((string) $c->period_start, 0, 10)] = true;
+            $key = $c->cleaning_task_id . '|' . $c->store_id . '|' . substr((string) $c->period_start, 0, 10);
+            if ($c->state === CleaningCompletion::STATE_NOT_DONE) {
+                $declared[$key] = true;
+            } else {
+                $done[$key] = true;
+            }
         }
 
         $now = now();
@@ -213,7 +226,13 @@ class CalendarFeedController extends Controller
                 $over = $end->copy()->endOfDay()->lt($now);
 
                 foreach ($task->stores as $store) {
-                    $status = isset($done[$task->id . '|' . $store->id . '|' . $periodStart]) ? 'done' : ($over ? 'overdue' : 'pending');
+                    $key    = $task->id . '|' . $store->id . '|' . $periodStart;
+                    $status = match (true) {
+                        isset($done[$key])     => 'done',
+                        isset($declared[$key]) => 'not_done',
+                        $over                  => 'overdue',
+                        default                => 'pending',
+                    };
                     $counts[$store->id][$date][$status] = ($counts[$store->id][$date][$status] ?? 0) + 1;
                 }
             }
@@ -262,7 +281,7 @@ class CalendarFeedController extends Controller
             ->whereIn('cleaning_task_id', $tasks->modelKeys())
             ->whereBetween('period_start', [$earliest->toDateString(), $to->toDateString()])
             ->orderBy('id')
-            ->get(['id', 'cleaning_task_id', 'store_id', 'period_start', 'completed_at'])
+            ->get(['id', 'cleaning_task_id', 'store_id', 'period_start', 'completed_at', 'state'])
             ->keyBy(fn ($c) => $c->cleaning_task_id . '|' . $c->store_id . '|' . $c->period_start->toDateString());
 
         $items = [];
@@ -274,7 +293,8 @@ class CalendarFeedController extends Controller
                 [$start, $end] = $period($task, $day);
 
                 foreach ($task->stores as $store) {
-                    $done = $completions->get($task->id . '|' . $store->id . '|' . $start->toDateString());
+                    $logged = $completions->get($task->id . '|' . $store->id . '|' . $start->toDateString());
+                    $done   = $logged && $logged->isDone() ? $logged : null;
 
                     $items[$store->id][$day->toDateString()][] = [
                         'task_id'        => $task->id,
@@ -284,7 +304,12 @@ class CalendarFeedController extends Controller
                         'photo_required' => (bool) $task->photo_required,
                         'period'         => [$start->toDateString(), $end->toDateString()],
                         // CleaningDueService::status()
-                        'status'         => $done ? 'done' : ($end->copy()->endOfDay()->lt(now()) ? 'overdue' : 'pending'),
+                        'status'         => match (true) {
+                            (bool) $done                              => 'done',
+                            (bool) $logged                            => 'not_done',
+                            $end->copy()->endOfDay()->lt(now())       => 'overdue',
+                            default                                   => 'pending',
+                        },
                         'done_at'        => $done?->completed_at?->toIso8601String(),
                     ];
                 }
