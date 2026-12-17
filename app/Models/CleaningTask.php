@@ -16,6 +16,7 @@ class CleaningTask extends Model
     protected $fillable = [
         'name',
         'description',
+        'link',
         'weight',
         'photo_required',
         // rule

@@ -18,6 +18,7 @@ class StoreCleaningTaskRequest extends FormRequest
         return [
             'name'        => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
+            'link'        => ['nullable', 'string', 'max:2048', 'url:http,https'],
             'weight'      => ['nullable', 'integer', 'between:0,100'],
 
             // Whether closing this task requires a photo/video. Omit it and the

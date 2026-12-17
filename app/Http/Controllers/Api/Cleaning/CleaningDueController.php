@@ -127,6 +127,26 @@ class CleaningDueController extends Controller
     }
 
     /** GET /cleaning/stores/{store_id}/tasks/{task}/history?from=&to= */
+    /**
+     * GET /cleaning/stores/{store_id}/tasks/{task}
+     *
+     * The whole task record for a store that runs it: what the due row shows,
+     * plus the schedule rule and the reference link. The store-scoped twin of
+     * CleaningTaskController@show, which is head office's.
+     *
+     * Two guards, and neither is ours to argue with: resolveStore() refuses a
+     * store this user does not hold, and assertTaskInStore() refuses a task
+     * that does not run there. A manager cannot read another store's catalog
+     * by guessing an id.
+     */
+    public function showForStore(Request $request, string $store_id, CleaningTask $task): JsonResponse
+    {
+        $storeId = $this->resolveStore($request, $store_id);
+        $this->assertTaskInStore($task, $storeId);
+
+        return response()->json(['data' => $task]);
+    }
+
     public function history(Request $request, string $store_id, CleaningTask $task): JsonResponse
     {
         $storeId = $this->resolveStore($request, $store_id);
