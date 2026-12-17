@@ -291,6 +291,7 @@ class CleaningDueService
             'task_id'        => $task->id,
             'label'          => $task->name,
             'description'    => $task->description,
+            'link'           => $task->link,
             'frequency'      => $task->frequency,
             'weight'         => $task->weight,
             'photo_required' => (bool) $task->photo_required,

@@ -74,6 +74,8 @@ Route::middleware([
         // "I cannot do this one, and here is why." Open while the task still is:
         // a manager who already knows should not have to wait for the deadline.
         Route::post('stores/{store_id}/tasks/{task}/not-done', [CleaningDueController::class, 'notDone'])->name('cleaning.tasks.not-done');
+        // The task itself, as the store that runs it may read it.
+        Route::get('stores/{store_id}/tasks/{task}', [CleaningDueController::class, 'showForStore'])->name('cleaning.tasks.show-for-store');
         Route::get('stores/{store_id}/tasks/{task}/history', [CleaningDueController::class, 'history'])->name('cleaning.tasks.history');
 
         // The manager's plan for who does what. Reading it suggests last
