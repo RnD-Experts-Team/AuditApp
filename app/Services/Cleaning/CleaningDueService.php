@@ -73,7 +73,7 @@ class CleaningDueService
         }
 
         return CleaningCompletion::query()
-            ->with(['employees:id,first_name,middle_name,last_name', 'attachments:id,cleaning_completion_id,path,kind,mime,thumbnail_path,size_bytes,duration_seconds,width,height,status,archived_at'])
+            ->with(['completedBy:id,name', 'employees:id,first_name,middle_name,last_name', 'attachments:id,cleaning_completion_id,path,kind,mime,thumbnail_path,size_bytes,duration_seconds,width,height,status,archived_at'])
             ->where('store_id', $storeId)
             ->whereIn('cleaning_task_id', $taskIds)
             ->where(function ($q) use ($periodStarts) {
@@ -172,7 +172,7 @@ class CleaningDueService
 
         // 1) real completions — always included, regardless of date
         $completions = CleaningCompletion::query()
-            ->with(['employees:id,first_name,middle_name,last_name', 'attachments:id,cleaning_completion_id,path,kind,mime,thumbnail_path,size_bytes,duration_seconds,width,height,status,archived_at'])
+            ->with(['completedBy:id,name', 'employees:id,first_name,middle_name,last_name', 'attachments:id,cleaning_completion_id,path,kind,mime,thumbnail_path,size_bytes,duration_seconds,width,height,status,archived_at'])
             ->where('cleaning_task_id', $task->id)
             ->where('store_id', $storeId)
             ->get();
@@ -197,6 +197,7 @@ class CleaningDueService
                 'done_by'     => $isDone
                     ? $c->employees->map(fn ($e) => trim("{$e->first_name} {$e->last_name}"))->values()
                     : collect(),
+                'recorded_by' => $this->recordedBy($c),
                 'has_photo'   => $isDone && $c->attachments->isNotEmpty(),
                 'photos'      => $isDone ? $this->photoUrls($c) : [],
                 'media'       => $isDone ? $this->mediaFor($c) : [],
@@ -234,6 +235,7 @@ class CleaningDueService
                     'is_late'   => false,
                     'done_at'   => null,
                     'done_by'   => [],
+                    'recorded_by' => null,
                     'has_photo' => false,
                     'photos'    => [],
                     'media'     => [],
@@ -314,6 +316,7 @@ class CleaningDueService
             'done_by'        => $done
                 ? $done->employees->map(fn ($e) => trim("{$e->first_name} {$e->last_name}"))->values()
                 : [],
+            'recorded_by'    => $this->recordedBy($completion),
             'has_photo'      => $done ? $done->attachments->isNotEmpty() : false,
             'photos'         => $done ? $this->photoUrls($done) : [],
             'media'          => $done ? $this->mediaFor($done) : [],
@@ -350,6 +353,26 @@ class CleaningDueService
      * the browser resolves them against the serving origin (works on any port /
      * host without depending on APP_URL).
      */
+    /**
+     * Who put this on record: the user who pressed Complete or Can't Do.
+     *
+     * Returned for a declaration too, not only a completion — the column is
+     * the same one, and "who said this would not be done" is the half of the
+     * story an auditor actually chases.
+     *
+     * Null when the row carries no user, or carries one the users table does
+     * not have (replication lag, a deleted account). A name is never invented
+     * and an id is never returned on its own: a bare 35 tells a reader nothing.
+     *
+     * @return array{id: int, name: string}|null
+     */
+    private function recordedBy(?CleaningCompletion $completion): ?array
+    {
+        $user = $completion?->completedBy;
+
+        return $user ? ['id' => $user->id, 'name' => $user->name] : null;
+    }
+
     private function photoUrls(CleaningCompletion $c): array
     {
         return $c->attachments
