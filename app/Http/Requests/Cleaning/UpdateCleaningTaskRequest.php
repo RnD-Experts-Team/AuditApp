@@ -22,6 +22,7 @@ class UpdateCleaningTaskRequest extends FormRequest
         return [
             'name'        => ['sometimes', 'required', 'string', 'max:255'],
             'description' => ['sometimes', 'nullable', 'string'],
+            'link'        => ['nullable', 'string', 'max:2048', 'url:http,https'],
             'weight'      => ['sometimes', 'nullable', 'integer', 'between:0,100'],
 
             // Sent explicitly => the client's choice wins, and changing the

@@ -52,6 +52,7 @@ class CleaningTaskController extends Controller
             $task = CleaningTask::create([
                 'name'           => $data['name'],
                 'description'    => $data['description'] ?? null,
+                'link'           => $data['link'] ?? null,
                 'weight'         => $data['weight'] ?? null,
                 'photo_required' => array_key_exists('photo_required', $data) && $data['photo_required'] !== null
                     ? (bool) $data['photo_required']

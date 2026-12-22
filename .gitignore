@@ -31,3 +31,4 @@ docker-compose.yml
 /docs/
 # dev server proxy log (local only)
 /devserver/caddy-access.log
+public/cleaning-app.html

@@ -127,6 +127,72 @@ class CleaningDueController extends Controller
     }
 
     /** GET /cleaning/stores/{store_id}/tasks/{task}/history?from=&to= */
+    /**
+     * GET /cleaning/stores/{store_id}/tasks/{task}
+     *
+     * The whole task record for a store that runs it: what the due row shows,
+     * plus the schedule rule and the reference link. The store-scoped twin of
+     * CleaningTaskController@show, which is head office's.
+     *
+     * Two guards, and neither is ours to argue with: resolveStore() refuses a
+     * store this user does not hold, and assertTaskInStore() refuses a task
+     * that does not run there. A manager cannot read another store's catalog
+     * by guessing an id.
+     */
+    public function showForStore(Request $request, string $store_id, CleaningTask $task): JsonResponse
+    {
+        $storeId = $this->resolveStore($request, $store_id);
+        $this->assertTaskInStore($task, $storeId);
+
+        return response()->json([
+            'data' => $task,
+            'last_completion' => $this->lastCompletionFor($task, $storeId),
+        ]);
+    }
+
+    /**
+     * The most recent thing logged against this task AT THIS STORE — done or
+     * "can't do" — so the details panel can answer "who pressed the button?".
+     *
+     * Scoped to the store on purpose: the same task runs at many stores, and a
+     * manager must not see another store's record. Null when nothing is logged.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function lastCompletionFor(CleaningTask $task, int $storeId): ?array
+    {
+        $c = CleaningCompletion::query()
+            ->with(['completedBy:id,name', 'employees:id,first_name,last_name'])
+            ->where('cleaning_task_id', $task->id)
+            ->where('store_id', $storeId)
+            // period_start, not created_at: re-logging an old period must not
+            // jump ahead of a newer one.
+            ->orderByDesc('period_start')
+            ->orderByDesc('id')
+            ->first();
+
+        if (! $c) {
+            return null;
+        }
+
+        $isDone = $c->state === 'done';
+
+        return [
+            'state'        => $c->state,
+            'period'       => [$c->period_start->toDateString(), $c->period_end->toDateString()],
+            'done_at'      => $isDone ? $c->completed_at?->toIso8601String() : null,
+            'done_by'      => $isDone
+                ? $c->employees->map(fn ($e) => trim("{$e->first_name} {$e->last_name}"))->values()
+                : collect(),
+            'recorded_by'  => $c->completedBy
+                ? ['id' => $c->completedBy->id, 'name' => $c->completedBy->name]
+                : null,
+            'note'         => $isDone ? $c->note : null,
+            'reason_code'  => $isDone ? null : $c->reason_code,
+            'reason_note'  => $isDone ? null : $c->reason_note,
+        ];
+    }
+
     public function history(Request $request, string $store_id, CleaningTask $task): JsonResponse
     {
         $storeId = $this->resolveStore($request, $store_id);
