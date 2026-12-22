@@ -115,6 +115,19 @@ class CleaningCompletion extends Model
         return $this->belongsTo(Store::class);
     }
 
+    /**
+     * The user who pressed the button: Complete, or Can't Do.
+     *
+     * NOT the employees — they are who did the work. This is who put it on
+     * record, which is the question an auditor asks when the record is wrong.
+     * Null on rows written before the column was filled, and on anything a
+     * script created; a missing name is reported as missing, never guessed.
+     */
+    public function completedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'completed_by_user_id');
+    }
+
     public function employees(): BelongsToMany
     {
         return $this->belongsToMany(Employee::class, 'cleaning_completion_employees')->withTimestamps();
