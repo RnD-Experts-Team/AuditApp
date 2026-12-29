@@ -105,7 +105,7 @@ class CleaningCompletionService
             $storeCode = Store::query()->whereKey($storeId)->value('store');
             $envelope = $this->events->make('notifications.v1.notification.role.send', [
                 'channels' => ['web'],
-                'roles'    => array_values((array) config('cleaning.auditor_roles', ['QA Auditor'])),
+                'roles'    => array_values((array) config('cleaning.auditor_roles', ['Cleaning Specialist'])),
                 'stores'   => [$storeCode],
                 'payload'  => [
                     'type'       => 'cleaning_task_completed',

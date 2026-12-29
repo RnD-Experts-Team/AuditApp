@@ -12,12 +12,12 @@ return [
     ))),
 
     /*
-    | Role names that identify a QA Auditor — used to decide who gets notified
+    | Role names that verify cleaning — used to decide who gets notified
     | when a task is marked as completed (they need to come verify it).
     */
     'auditor_roles' => array_filter(array_map('trim', explode(
         ',',
-        env('CLEANING_AUDITOR_ROLES', 'QA Auditor')
+        env('CLEANING_AUDITOR_ROLES', 'Cleaning Specialist')
     ))),
 
     /*
